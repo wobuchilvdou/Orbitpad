@@ -1,6 +1,6 @@
 const state = {
   apps: [], wallpapers: [], recent: [], pinned: [], folders: {}, wallpaperId: '', wallpaperIds: [], diagnostics: null,
-  settings: { opacity: 92, iconSize: 72, columns: 10, wallpaperBrightness: 100, wallpaperMode: 'desktop', launchAtLogin: false, appearance: 'wallpaper', glassCard: 'plain', glassIntensity: 100 },
+  settings: { opacity: 92, iconSize: 72, columns: 10, rowsPerPage: 0, wallpaperBrightness: 100, wallpaperMode: 'desktop', launchAtLogin: false, appearance: 'wallpaper', glassCard: 'plain', glassIntensity: 100 },
   edit: false, selected: new Set(), dragId: '', dragPageTimer: null, dragEdge: '', query: '', filter: 'all', page: 0, saveTimer: null, orderQueue: Promise.resolve(), wallpaperRequest: 0, loginItemAvailable: null,
 };
 
@@ -9,7 +9,13 @@ const grid = $('grid');
 function normalize(value) { return String(value || '').trim().toLocaleLowerCase('en-US'); }
 function showToast(message, isError = false) { const toast = $('toast'); toast.textContent = message; toast.classList.toggle('error', isError); toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => toast.classList.remove('show'), 3200); }
 const launchStamps = new Map();
-function launchBlocked(id) { const key = normalize(id); const now = Date.now(); const last = launchStamps.get(key) || 0; if (now - last < 400) return true; launchStamps.set(key, now); return false; }
+function launchBlocked(id) {
+  const key = normalize(id);
+  const last = launchStamps.get(key);
+  if (last === 'pending' || Date.now() - last < 400) return true;
+  launchStamps.set(key, 'pending');
+  return false;
+}
 function clearLaunching(card) { clearTimeout(card.launchingTimer); card.classList.remove('launching'); if (card.launchingHandler) { card.removeEventListener('animationend', card.launchingHandler); card.launchingHandler = null; } }
 function startLaunching(card) { clearLaunching(card); card.launchingHandler = (event) => { if (event.target === card) clearLaunching(card); }; card.addEventListener('animationend', card.launchingHandler); void card.offsetWidth; card.classList.add('launching'); card.launchingTimer = setTimeout(() => clearLaunching(card), 700); }
 function folderApps(name) { return (state.folders[name] || []).map((id) => state.apps.find((appItem) => normalize(appItem.id) === normalize(id))).filter(Boolean); }
@@ -53,7 +59,7 @@ let pageMetricsCache = null;
 function clearPageMetrics() { pageMetricsCache = null; }
 function elementSpan(element) { if (!element || element.hidden || getComputedStyle(element).display === 'none') return 0; const style = getComputedStyle(element); return element.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0); }
 function measuredCardHeight() { const card = grid.querySelector('.card'); return card ? card.getBoundingClientRect().height : 118; }
-function measurePageMetrics() { const container = document.querySelector('main'); const containerStyle = getComputedStyle(container); const gridStyle = getComputedStyle(grid); const rowGap = parseFloat(gridStyle.rowGap) || 0; const columnGap = parseFloat(gridStyle.columnGap) || 0; const padding = (parseFloat(containerStyle.paddingTop) || 0) + (parseFloat(containerStyle.paddingBottom) || 0); const occupied = [document.querySelector('.heading'), $('favorites'), $('loading'), $('empty'), $('appStatus'), document.querySelector('.pager')].reduce((sum, element) => sum + elementSpan(element), 0); const available = Math.max(0, container.clientHeight - padding - occupied); const width = grid.clientWidth || window.innerWidth; const columns = Math.max(1, Math.min(state.settings.columns, Math.floor((width + columnGap) / (72 + columnGap)))); const rows = Math.max(1, Math.min(8, Math.floor((available + rowGap) / (measuredCardHeight() + rowGap)))); return { perPage: columns * rows }; }
+function measurePageMetrics() { const container = document.querySelector('main'); const containerStyle = getComputedStyle(container); const gridStyle = getComputedStyle(grid); const rowGap = parseFloat(gridStyle.rowGap) || 0; const columnGap = parseFloat(gridStyle.columnGap) || 0; const padding = (parseFloat(containerStyle.paddingTop) || 0) + (parseFloat(containerStyle.paddingBottom) || 0); const occupied = [document.querySelector('.heading'), $('favorites'), $('loading'), $('empty'), $('appStatus'), document.querySelector('.pager')].reduce((sum, element) => sum + elementSpan(element), 0); const available = Math.max(0, container.clientHeight - padding - occupied); const width = grid.clientWidth || window.innerWidth; const columns = Math.max(1, Math.min(state.settings.columns, Math.floor((width + columnGap) / (72 + columnGap)))); const autoRows = Math.max(1, Math.min(8, Math.floor((available + rowGap) / (measuredCardHeight() + rowGap)))); const rows = Number(state.settings.rowsPerPage) > 0 ? Math.max(1, Math.min(8, Number(state.settings.rowsPerPage))) : autoRows; return { perPage: columns * rows }; }
 function pageMetrics(total) { if (!pageMetricsCache) pageMetricsCache = measurePageMetrics(); return { perPage: pageMetricsCache.perPage, pages: Math.max(1, Math.ceil(total / pageMetricsCache.perPage)) }; }
 function render(direction = 0) {
   const apps = visibleApps(); const folders = Object.keys(state.folders).filter((name) => !state.query || name.toLocaleLowerCase('zh-CN').includes(state.query.toLocaleLowerCase('zh-CN'))).map((name) => ({ folder: name }));
@@ -68,7 +74,21 @@ function handleGridDragOver(event) { if (!state.edit || !state.dragId) return; e
 function handleGridDrop(event) { if (!state.edit) return; event.preventDefault(); const id = state.dragId || event.dataTransfer.getData('text/plain'); grid.classList.remove('edge-left', 'edge-right', 'drop-target'); clearTimeout(state.dragPageTimer); if (!id) return; const target = event.target.closest('.card[data-id]'); if (target) return moveBefore(id, target.dataset.id); moveBefore(id, null); }
 function renderFavorites() { const ids = [...state.pinned, ...state.recent].filter((id, index, all) => all.findIndex((candidate) => normalize(candidate) === normalize(id)) === index).slice(0, 8); const favorites = ids.map((id) => state.apps.find((appItem) => normalize(appItem.id) === normalize(id))).filter(Boolean); $('favorites').hidden = !favorites.length; $('favorites').querySelector('small').textContent = state.pinned.length ? '固定与最近使用' : '最近使用'; const wrap = $('favoriteGrid'); wrap.replaceChildren(); favorites.forEach((appItem, index) => wrap.append(createAppCard(appItem, index))); }
 function scheduleStateSave() { clearTimeout(state.saveTimer); state.saveTimer = setTimeout(() => window.orbitpad.saveState({ settings: state.settings, recent: state.recent, pinned: state.pinned, folders: state.folders, wallpaperId: state.wallpaperId, wallpaperIds: state.wallpaperIds }).catch((error) => showToast(error.message, true)), 240); }
-async function launchApp(appItem, card) { if (launchBlocked(appItem.id)) return; if (card) startLaunching(card); showToast(`正在启动 ${appItem.name}…`); try { await window.orbitpad.launchApp(appItem.id); launchStamps.set(normalize(appItem.id), Date.now()); if (card) clearLaunching(card); state.recent = [appItem.id, ...state.recent.filter((id) => normalize(id) !== normalize(appItem.id))].slice(0, 8); scheduleStateSave(); renderFavorites(); } catch (error) { launchStamps.delete(normalize(appItem.id)); if (card) clearLaunching(card); showToast(`无法启动 ${appItem.name}：${error.message}`, true); } }
+async function launchApp(appItem, card) {
+  if (launchBlocked(appItem.id)) return;
+  const key = normalize(appItem.id);
+  if (card) startLaunching(card);
+  showToast(`正在启动 ${appItem.name}…`);
+  try {
+    await window.orbitpad.launchApp(appItem.id);
+    launchStamps.set(key, Date.now());
+    state.recent = [appItem.id, ...state.recent.filter((id) => normalize(id) !== key)].slice(0, 8);
+    scheduleStateSave(); renderFavorites();
+  } catch (error) {
+    launchStamps.delete(key);
+    showToast(`无法启动 ${appItem.name}：${error.message}`, true);
+  } finally { if (card) clearLaunching(card); }
+}
 async function moveBefore(from, to) { if (!from || from === to) return; const fromIndex = state.apps.findIndex((item) => normalize(item.id) === normalize(from)); const toIndex = to ? state.apps.findIndex((item) => normalize(item.id) === normalize(to)) : state.apps.length; if (fromIndex < 0 || (to && toIndex < 0)) return; const [item] = state.apps.splice(fromIndex, 1); const insertAt = to ? state.apps.findIndex((candidate) => normalize(candidate.id) === normalize(to)) : state.apps.length; state.apps.splice(insertAt < 0 ? state.apps.length : insertAt, 0, item); render(); const ids = state.apps.map((appItem) => appItem.id); state.orderQueue = state.orderQueue.then(() => window.orbitpad.saveOrder(ids)).catch((error) => showToast(`保存排序失败：${error.message}`, true)); await state.orderQueue; }
 function openFolder(name) { $('folderTitle').textContent = name; $('folderPanel').dataset.folder = name; const content = $('folderGrid'); content.replaceChildren(); folderApps(name).forEach((appItem, index) => content.append(createAppCard(appItem, index))); $('folderPanel').hidden = false; }
 const folderNameError = '文件夹名称不能为空，且不能超过 40 个字符或包含 Windows 保留符号。';
@@ -149,7 +169,7 @@ async function scanWallpapers() {
   $('wallpaperStatus').textContent = '正在扫描 Steam Wallpaper Engine 本地库…';
   try { state.wallpapers = await window.orbitpad.listWallpapers(true); const availableIds = new Set(state.wallpapers.filter((item) => item.available).map((item) => normalize(item.id))); const before = state.wallpaperIds.length; state.wallpaperIds = state.wallpaperIds.filter((id) => availableIds.has(normalize(id))); if (state.wallpaperIds.length !== before) scheduleStateSave(); renderWallpapers(); await applyWallpaper(); } catch (error) { $('wallpaperStatus').textContent = `扫描失败：${error.message}`; }
 }
-function applySettings() { const root = document.documentElement; root.style.setProperty('--icon-size', `${state.settings.iconSize}px`); root.style.setProperty('--columns', state.settings.columns); root.style.setProperty('--window-opacity', state.settings.opacity / 100); root.style.setProperty('--wallpaper-brightness', state.settings.wallpaperBrightness / 100); root.style.setProperty('--glass-intensity', state.settings.glassIntensity / 100); for (const [id, key, suffix] of [['opacity', 'opacity', '%'], ['iconSize', 'iconSize', 'px'], ['columns', 'columns', ''], ['wallpaperBrightness', 'wallpaperBrightness', '%'], ['glassIntensity', 'glassIntensity', '%']]) { $(id).value = state.settings[key]; $(`${id}Value`).textContent = `${state.settings[key]}${suffix}`; } applyLoginItemSetting().catch(() => {}); }
+function applySettings() { const root = document.documentElement; root.style.setProperty('--icon-size', `${state.settings.iconSize}px`); root.style.setProperty('--columns', state.settings.columns); root.style.setProperty('--window-opacity', state.settings.opacity / 100); root.style.setProperty('--wallpaper-brightness', state.settings.wallpaperBrightness / 100); root.style.setProperty('--glass-intensity', state.settings.glassIntensity / 100); for (const [id, key, suffix] of [['opacity', 'opacity', '%'], ['iconSize', 'iconSize', 'px'], ['columns', 'columns', ''], ['wallpaperBrightness', 'wallpaperBrightness', '%'], ['glassIntensity', 'glassIntensity', '%']]) { $(id).value = state.settings[key]; $(`${id}Value`).textContent = `${state.settings[key]}${suffix}`; } $('rowsPerPage').value = String(Number(state.settings.rowsPerPage) || 0); applyLoginItemSetting().catch(() => {}); }
 let loginItemReady = false;
 function reflectLoginItem() {
   const checkbox = $('launchAtLogin');
@@ -180,6 +200,7 @@ $('settings').addEventListener('click', () => { $('settingsPanel').hidden = fals
 let syncBusy = false;
 $('sync').addEventListener('click', async () => { if (syncBusy) return; if (!window.confirm('同步会将桌面上的快捷方式移动到 Orbitpad 应用目录，是否继续？')) return; syncBusy = true; $('sync').disabled = true; try { const result = await window.orbitpad.syncDesktop(); const refreshed = await window.orbitpad.refreshApps(); state.apps = Array.isArray(refreshed) ? refreshed : refreshed.apps; state.diagnostics = await window.orbitpad.getAppDiagnostics(); render(); updateDiagnostics(); showToast(`同步完成：移入 ${result.moved} 个，跳过 ${result.skipped || 0} 个（目标不是程序），失败 ${result.failed} 个。`); } catch (error) { showToast(`同步失败：${error.message}`, true); } finally { syncBusy = false; $('sync').disabled = false; } });
 for (const [id, key] of [['opacity', 'opacity'], ['iconSize', 'iconSize'], ['columns', 'columns'], ['wallpaperBrightness', 'wallpaperBrightness'], ['glassIntensity', 'glassIntensity']]) $(id).addEventListener('input', (event) => { state.settings[key] = Number(event.target.value); applySettings(); if (key === 'columns' || key === 'iconSize') clearPageMetrics(); if (key !== 'opacity') render(); scheduleStateSave(); });
+$('rowsPerPage').addEventListener('change', (event) => { state.settings.rowsPerPage = Number(event.target.value) || 0; clearPageMetrics(); state.page = 0; render(); scheduleStateSave(); });
 $('launchAtLogin').addEventListener('change', async (event) => {
   const checkbox = event.target; const enabled = checkbox.checked; const previous = Boolean(state.settings.launchAtLogin);
   state.settings.launchAtLogin = enabled; scheduleStateSave();

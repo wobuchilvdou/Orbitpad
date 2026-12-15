@@ -77,7 +77,10 @@ for (const needle of [
 check('main: 定义 isLaunchableTarget', has(main, 'function isLaunchableTarget(target)'));
 check('main: readApps 复用 isLaunchableTarget', has(main, 'if (!isLaunchableTarget(target)) { invalid += 1; continue; }'));
 check('main: desktop:sync 复用 isLaunchableTarget', has(main, 'if (!isLaunchableTarget(targets.get(entry.name))) { skipped += 1; continue; }'));
-check('main: desktop:sync 通过 readLnkTargets 读取目标', has(main, 'targets = readLnkTargets(DESKTOP_DIR)'));
+check('main: desktop:sync 异步读取快捷方式目标', has(main, 'targets = await readLnkTargets(directory)'));
+check('main: 应用快捷方式元数据异步读取', has(main, 'async function readShortcutMetadata()'));
+check('main: 首次应用扫描异步提取图标', has(main, 'await extractIcons(apps)'));
+check('main: apps:list 等待异步扫描', has(main, 'appCacheLoaded ? appCache : await readApps()'));
 check('renderer: 同步提示包含跳过数', has(renderer, 'result.skipped'));
 
 // ---- 分页测量必须与内容无关（防止页数抖动回归） ----

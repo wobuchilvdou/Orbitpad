@@ -1,6 +1,6 @@
 {
   "name": "orbitpad",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Orbitpad - a macOS Launchpad-inspired Windows app launcher",
   "main": "main.js",

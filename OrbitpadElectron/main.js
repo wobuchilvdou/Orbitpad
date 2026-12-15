@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
+const execFileAsync = require('node:util').promisify(execFile);
 const { pathToFileURL } = require('node:url');
 
 // 单实例锁：必须在 app.whenReady() 之前。第二个实例直接退出，由第一个实例接管。
@@ -125,7 +126,16 @@ function runPowerShell(script, payload = {}) {
   if (result.status !== 0) throw new Error((result.stderr || 'PowerShell 操作失败。').trim());
   return result.stdout.trim();
 }
-
+async function runPowerShellAsync(script, payload = {}) {
+  try {
+    const { stdout } = await execFileAsync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Text.UTF8Encoding]::new($false);${script}`], {
+      encoding: 'utf8', env: { ...process.env, ORBITPAD_PAYLOAD: JSON.stringify(payload) }, maxBuffer: 20 * 1024 * 1024, windowsHide: true, timeout: 10000,
+    });
+    return stdout.trim();
+  } catch (error) {
+    throw new Error((error.stderr || 'PowerShell 操作失败。').trim());
+  }
+}
 function readJson(file, fallback) { try { const value = JSON.parse(fs.readFileSync(file, 'utf8')); return value && typeof value === 'object' ? value : fallback; } catch { return fallback; } }
 function writeJsonAtomically(file, value) {
   const serialized = JSON.stringify(value, null, 2);
@@ -165,7 +175,7 @@ function sanitizeState(raw) {
     version: 3, recent: sanitizeIds(raw?.recent, 32), pinned: sanitizeIds(raw?.pinned, 64), folders, appNames,
     wallpaperId: typeof raw?.wallpaperId === 'string' && raw.wallpaperId.length <= 500 ? raw.wallpaperId : '',
     wallpaperIds: sanitizeIds(raw?.wallpaperIds, 200),
-    settings: { opacity: clamp(settings.opacity, 70, 100, 92), iconSize: clamp(settings.iconSize, 52, 96, 72), columns: clamp(settings.columns, 6, 14, 10), wallpaperBrightness: clamp(settings.wallpaperBrightness, 45, 140, 100), wallpaperMode: settings.wallpaperMode === 'custom' ? 'custom' : 'desktop', appearance: settings.appearance === 'glass' ? 'glass' : 'wallpaper', glassCard: settings.glassCard === 'card' ? 'card' : 'plain', glassIntensity: clamp(settings.glassIntensity, 30, 100, 100), launchAtLogin: Boolean(settings.launchAtLogin) },
+    settings: { opacity: clamp(settings.opacity, 70, 100, 92), iconSize: clamp(settings.iconSize, 52, 96, 72), columns: clamp(settings.columns, 6, 14, 10), rowsPerPage: clamp(settings.rowsPerPage, 0, 6, 0), wallpaperBrightness: clamp(settings.wallpaperBrightness, 45, 140, 100), wallpaperMode: settings.wallpaperMode === 'custom' ? 'custom' : 'desktop', appearance: settings.appearance === 'glass' ? 'glass' : 'wallpaper', glassCard: settings.glassCard === 'card' ? 'card' : 'plain', glassIntensity: clamp(settings.glassIntensity, 30, 100, 100), launchAtLogin: Boolean(settings.launchAtLogin) },
     window: sanitizeWindow(raw?.window),
   };
 }
@@ -206,12 +216,12 @@ function cleanupIconCache() {
     files.slice(MAX_ICON_CACHE_FILES).forEach((item) => fs.unlinkSync(item.file));
   } catch {}
 }
-function extractIcons(items) {
+async function extractIcons(items) {
   if (!ensureDirectory(ICON_DIR)) return;
   const missing = items.filter((item) => !fs.existsSync(item.iconPath));
   if (!missing.length) return;
   const script = `$items=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;Add-Type -AssemblyName System.Drawing;$q=[char]34;$sig='using System;using System.Runtime.InteropServices;public class IconEx{[DllImport(~user32.dll~,CharSet=CharSet.Unicode)]public static extern int PrivateExtractIcons(string lpszFile,int nIconIndex,int cxIcon,int cyIcon,IntPtr[] phicon,uint[] piconid,uint nIcons,uint flags);[DllImport(~user32.dll~)]public static extern bool DestroyIcon(IntPtr hIcon);}'.Replace('~',$q);Add-Type -TypeDefinition $sig -ReferencedAssemblies System.Drawing;foreach($item in $items){$done=$false;foreach($size in 256,48,32){if($done){continue};$h=New-Object IntPtr[] 1;$iconId=New-Object uint32[] 1;try{$n=[IconEx]::PrivateExtractIcons($item.target,0,$size,$size,$h,$iconId,1,0)}catch{$n=0};if($n -gt 0 -and $h[0] -ne [IntPtr]::Zero){$tmp=$item.output+'.tmp';try{$ico=[System.Drawing.Icon]::FromHandle($h[0]);$bmp=$ico.ToBitmap();$bmp.Save($tmp,[Drawing.Imaging.ImageFormat]::Png);$bmp.Dispose();$ico.Dispose();Move-Item -LiteralPath $tmp -Destination $item.output -Force;$done=$true}catch{Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue};[void][IconEx]::DestroyIcon($h[0])}};if(-not $done){$ico=$null;try{$ico=[Drawing.Icon]::ExtractAssociatedIcon($item.shortcut)}catch{};if($ico){$tmp=$item.output+'.tmp';try{$bmp=$ico.ToBitmap();$bmp.Save($tmp,[Drawing.Imaging.ImageFormat]::Png);$bmp.Dispose();Move-Item -LiteralPath $tmp -Destination $item.output -Force;$done=$true}catch{Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue};$ico.Dispose()}}}`;
-  try { runPowerShell(script, missing.map((item) => ({ shortcut: item.file, target: item.target, output: item.iconPath }))); } catch {}
+  try { await runPowerShellAsync(script, missing.map((item) => ({ shortcut: item.file, target: item.target, output: item.iconPath }))); } catch {}
   cleanupIconCache();
 }
 function readUrlShortcut(file) {
@@ -221,9 +231,9 @@ function readUrlShortcut(file) {
     return match ? { id: path.basename(file), target: match[1].trim(), args: '', cwd: '' } : null;
   } catch { return null; }
 }
-function readShortcutMetadata() {
+async function readShortcutMetadata() {
   const script = `$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;$shell=New-Object -ComObject WScript.Shell;$items=@();Get-ChildItem -LiteralPath $payload.appDir -Filter '*.lnk' -File|ForEach-Object{if($_.Name -ieq 'AppLauncher.lnk'){return};try{$shortcut=$shell.CreateShortcut($_.FullName);$items+=[PSCustomObject]@{id=$_.Name;target=$shortcut.TargetPath;args=$shortcut.Arguments;cwd=$shortcut.WorkingDirectory}}catch{}};$items|ConvertTo-Json -Compress -Depth 3`;
-  const parsed = JSON.parse(runPowerShell(script, { appDir: APP_DIR }) || '[]');
+  const parsed = JSON.parse(await runPowerShellAsync(script, { appDir: APP_DIR }) || '[]');
   const shortcuts = Array.isArray(parsed) ? parsed : [parsed];
   let urlFiles = [];
   try { urlFiles = fs.readdirSync(APP_DIR, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.url')).map((entry) => readUrlShortcut(path.join(APP_DIR, entry.name))).filter(Boolean); } catch {}
@@ -234,18 +244,18 @@ function isLaunchableTarget(target) {
   if (/^https?:\/\//i.test(target)) return true;
   try { return fs.statSync(target).isFile(); } catch { return false; }
 }
-function readLnkTargets(directory) {
+async function readLnkTargets(directory) {
   const script = `$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;$shell=New-Object -ComObject WScript.Shell;$items=@();Get-ChildItem -LiteralPath $payload.dir -Filter '*.lnk' -File|ForEach-Object{try{$items+=[PSCustomObject]@{id=$_.Name;target=$shell.CreateShortcut($_.FullName).TargetPath}}catch{}};$items|ConvertTo-Json -Compress -Depth 2`;
-  const parsed = JSON.parse(runPowerShell(script, { dir: directory }) || '[]');
+  const parsed = JSON.parse(await runPowerShellAsync(script, { dir: directory }) || '[]');
   const list = Array.isArray(parsed) ? parsed : [parsed];
   const targets = new Map();
   for (const item of list) { if (item && typeof item.id === 'string') targets.set(item.id, typeof item.target === 'string' ? item.target.trim() : ''); }
   return targets;
 }
-function readApps() {
+async function readApps() {
   // 扫描失败不等于快捷方式已删除，保留已有名称和布局。
   let metadata;
-  try { metadata = readShortcutMetadata(); } catch { return appCache; }
+  try { metadata = await readShortcutMetadata(); } catch { return appCache; }
   const apps = [];
   const seenTargets = new Set();
   let invalid = 0; let duplicates = 0;
@@ -263,7 +273,7 @@ function readApps() {
     const iconPath = iconPathFor(file, target);
     apps.push({ id: item.id, file, name: path.basename(item.id, path.extname(item.id)), target, args: typeof item.args === 'string' ? item.args.slice(0, 4096) : '', cwd: typeof item.cwd === 'string' ? item.cwd.slice(0, 1024) : '', shortcutStamp, iconPath, icon: null });
   }
-  extractIcons(apps);
+  await extractIcons(apps);
   for (const item of apps) { try { item.icon = fs.existsSync(item.iconPath) ? `data:image/png;base64,${fs.readFileSync(item.iconPath).toString('base64')}` : null; } catch {} delete item.iconPath; }
   const rank = new Map(sanitizeIds(readJson(ORDER_FILE, []), 5000).map((id, index) => [normalizeId(id), index]));
   apps.sort((a, b) => (rank.get(normalizeId(a.id)) ?? Number.MAX_SAFE_INTEGER) - (rank.get(normalizeId(b.id)) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name, 'zh-CN'));
@@ -278,26 +288,27 @@ function saveOrder(ids) {
   for (const item of appCache) if (!order.some((saved) => normalizeId(saved) === normalizeId(item.id))) order.push(item.id);
   writeJsonAtomically(ORDER_FILE, order); return order;
 }
-function resolveVisibleApp(id) {
+async function resolveVisibleApp(id) {
   if (typeof id !== 'string' || path.basename(id) !== id || !/\.(lnk|url)$/i.test(id)) throw new Error('无效的应用快捷方式。');
-  if (!appCacheLoaded) readApps();
+  if (!appCacheLoaded) await readApps();
   const item = appCache.find((candidate) => normalizeId(candidate.id) === normalizeId(id));
-  if (!item || !fs.existsSync(item.file) || fs.statSync(item.file).mtimeMs !== item.shortcutStamp) throw new Error('快捷方式已经变化，请先刷新应用列表。');
+  const stat = item && await fs.promises.stat(item.file).catch(() => null);
+  if (!stat || stat.mtimeMs !== item.shortcutStamp) throw new Error('快捷方式已经变化，请先刷新应用列表。');
   return item;
 }
 
-function desktopWallpaper() {
+async function desktopWallpaper() {
   const themeDir = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Themes');
   const candidates = [];
-  try { const configured = runPowerShell("(Get-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop').WallPaper"); if (configured) candidates.push(configured); } catch {}
+  try { const configured = await runPowerShellAsync("(Get-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop').WallPaper"); if (configured) candidates.push(configured); } catch {}
   candidates.push(path.join(themeDir, 'WallpaperEngineOverride.jpg'), path.join(themeDir, 'WallpaperEngineLockOverride.jpg'));
   candidates.push(path.join(themeDir, 'TranscodedWallpaper'));
   for (const file of candidates) { try { if (fs.statSync(file).isFile() && fs.statSync(file).size > 0) return pathToFileURL(file).href; } catch {} }
   return null;
 }
-function steamLibraryRoots() {
+async function steamLibraryRoots() {
   const roots = [path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Steam')];
-  for (const [registry, property] of [['HKCU:\\Software\\Valve\\Steam', 'SteamPath'], ['HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath']]) { try { const installed = runPowerShell(`(Get-ItemProperty -Path '${registry}').${property}`); if (installed) roots.push(installed); } catch {} }
+  for (const [registry, property] of [['HKCU:\\Software\\Valve\\Steam', 'SteamPath'], ['HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath']]) { try { const installed = await runPowerShellAsync(`(Get-ItemProperty -Path '${registry}').${property}`); if (installed) roots.push(installed); } catch {} }
   for (const root of [...roots]) { try { const content = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8'); for (const match of content.matchAll(/"path"\s+"([^"]+)"/g)) roots.push(match[1].replace(/\\\\/g, '\\')); } catch {} }
   return [...new Set(roots.map((root) => path.resolve(root)))];
 }
@@ -328,7 +339,7 @@ async function wallpaperLibrary(force = false) {
   if (!force && wallpaperCache && Date.now() - wallpaperCacheAt < 30000) return wallpaperCache;
   const items = [];
   let scanned = 0;
-  for (const steamRoot of steamLibraryRoots()) {
+  for (const steamRoot of await steamLibraryRoots()) {
     const contentDir = path.join(steamRoot, 'steamapps', 'workshop', 'content', '431960'); let directories = [];
     try { directories = fs.readdirSync(contentDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()); } catch { continue; }
     for (const directory of directories) {
@@ -364,15 +375,31 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => { mainWindow.maximize(); mainWindow.show(); });
 }
 
-ipcMain.handle('apps:list', (event) => { assertTrustedEvent(event); const apps = appCacheLoaded ? appCache : readApps(); return { apps, state: loadState(), diagnostics: scanDiagnostics }; });
-ipcMain.handle('apps:refresh', (event) => { assertTrustedEvent(event); return readApps(); });
-ipcMain.handle('apps:order', (event, ids) => { assertTrustedEvent(event); if (!appCacheLoaded) readApps(); const order = saveOrder(ids); const rank = new Map(order.map((id, index) => [normalizeId(id), index])); appCache.sort((a, b) => (rank.get(normalizeId(a.id)) ?? 0) - (rank.get(normalizeId(b.id)) ?? 0)); return true; });
+ipcMain.handle('apps:list', async (event) => { assertTrustedEvent(event); const apps = appCacheLoaded ? appCache : await readApps(); return { apps, state: loadState(), diagnostics: scanDiagnostics }; });
+ipcMain.handle('apps:refresh', async (event) => { assertTrustedEvent(event); return readApps(); });
+ipcMain.handle('apps:order', async (event, ids) => { assertTrustedEvent(event); if (!appCacheLoaded) await readApps(); const order = saveOrder(ids); const rank = new Map(order.map((id, index) => [normalizeId(id), index])); appCache.sort((a, b) => (rank.get(normalizeId(a.id)) ?? 0) - (rank.get(normalizeId(b.id)) ?? 0)); return true; });
 ipcMain.handle('state:save', (event, state) => { assertTrustedEvent(event); return saveState(state); });
 ipcMain.handle('apps:diagnostics', (event) => { assertTrustedEvent(event); return scanDiagnostics; });
-ipcMain.handle('app:launch', (event, id) => { assertTrustedEvent(event); const item = resolveVisibleApp(id); runPowerShell(`$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;$shell=New-Object -ComObject WScript.Shell;$shortcut=$shell.CreateShortcut($payload.file);$target=$shortcut.TargetPath;if(-not ($target -match '^https?://' -or (Test-Path -LiteralPath $target -PathType Leaf))){throw '目标程序不存在。'};$params=@{FilePath=$target};if($shortcut.Arguments){$params.ArgumentList=$shortcut.Arguments};if($shortcut.WorkingDirectory -and (Test-Path -LiteralPath $shortcut.WorkingDirectory -PathType Container)){$params.WorkingDirectory=$shortcut.WorkingDirectory};Start-Process @params`, { file: item.file }); return true; });
-ipcMain.handle('app:rename', (event, id, value) => {
+ipcMain.handle('app:launch', async (event, id) => {
   assertTrustedEvent(event);
-  const item = resolveVisibleApp(id);
+  const item = await resolveVisibleApp(id);
+  let timer;
+  try {
+    const error = await Promise.race([
+      shell.openPath(item.file),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('等待系统响应超时，应用仍可能打开。请确认后再试。')), 10000);
+      }),
+    ]);
+    if (error) throw new Error(error);
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+});
+ipcMain.handle('app:rename', async (event, id, value) => {
+  assertTrustedEvent(event);
+  const item = await resolveVisibleApp(id);
   const name = cleanAppName(value);
   if (!name) throw new Error('请输入有效的快捷方式名称。');
   const { appNames } = loadState();
@@ -383,9 +410,46 @@ ipcMain.handle('app:rename', (event, id, value) => {
   item.name = name;
   return name;
 });
-ipcMain.handle('app:recycle', (event, id) => { assertTrustedEvent(event); const item = resolveVisibleApp(id); runPowerShell(`$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;Add-Type -AssemblyName Microsoft.VisualBasic;[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($payload.file,'OnlyErrorDialogs','SendToRecycleBin')`, { file: item.file }); appCache = appCache.filter((appItem) => normalizeId(appItem.id) !== normalizeId(item.id)); cleanStateForApps(appCache); return true; });
-ipcMain.handle('desktop:sync', (event) => { assertTrustedEvent(event); let moved = 0; let failed = 0; let skipped = 0; let targets = new Map(); try { targets = readLnkTargets(DESKTOP_DIR); } catch { return { moved, failed, skipped }; } for (const entry of fs.readdirSync(DESKTOP_DIR, { withFileTypes: true })) { if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.lnk') || /^(applauncher|orbitpad|launchpad|reasonixlaunchpad)/i.test(path.basename(entry.name, '.lnk'))) continue; if (!isLaunchableTarget(targets.get(entry.name))) { skipped += 1; continue; } try { const source = path.join(DESKTOP_DIR, entry.name); let target = path.join(APP_DIR, entry.name); for (let index = 2; fs.existsSync(target); index += 1) target = path.join(APP_DIR, `${path.basename(entry.name, '.lnk')} (${index}).lnk`); fs.renameSync(source, target); moved += 1; } catch { failed += 1; } } appCacheLoaded = false; return { moved, failed, skipped }; });
-ipcMain.handle('wallpaper:desktop', (event) => { assertTrustedEvent(event); return desktopWallpaper(); });
+ipcMain.handle('app:recycle', async (event, id) => { assertTrustedEvent(event); const item = await resolveVisibleApp(id); runPowerShell(`$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;Add-Type -AssemblyName Microsoft.VisualBasic;[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($payload.file,'OnlyErrorDialogs','SendToRecycleBin')`, { file: item.file }); appCache = appCache.filter((appItem) => normalizeId(appItem.id) !== normalizeId(item.id)); cleanStateForApps(appCache); return true; });
+ipcMain.handle('desktop:sync', async (event) => {
+  assertTrustedEvent(event);
+  let moved = 0; let failed = 0; let skipped = 0;
+  const publicDesktop = path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Desktop');
+  const directories = [{ directory: DESKTOP_DIR, copyOnly: false }];
+  if (normalizeId(path.resolve(publicDesktop)) !== normalizeId(path.resolve(DESKTOP_DIR))) directories.push({ directory: publicDesktop, copyOnly: true });
+  for (const { directory, copyOnly } of directories) {
+    if (!fs.existsSync(directory)) continue;
+    let targets; let entries;
+    try { targets = await readLnkTargets(directory); entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { failed += 1; continue; }
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.lnk') || /^(applauncher|orbitpad|launchpad|reasonixlaunchpad)/i.test(path.basename(entry.name, '.lnk'))) continue;
+      if (!isLaunchableTarget(targets.get(entry.name))) { skipped += 1; continue; }
+      try {
+        const source = path.join(directory, entry.name);
+        let target = path.join(APP_DIR, entry.name);
+        let alreadyImported = false;
+        for (let index = 2; fs.existsSync(target); index += 1) {
+          if (copyOnly && fs.readFileSync(source).equals(fs.readFileSync(target))) { alreadyImported = true; break; }
+          target = path.join(APP_DIR, `${path.basename(entry.name, '.lnk')} (${index}).lnk`);
+        }
+        if (alreadyImported) { skipped += 1; continue; }
+        if (copyOnly) {
+          fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+        } else {
+          try { fs.renameSync(source, target); } catch (error) {
+            if (error.code !== 'EXDEV') throw error;
+            fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+            fs.unlinkSync(source);
+          }
+        }
+        moved += 1;
+      } catch { failed += 1; }
+    }
+  }
+  appCacheLoaded = false;
+  return { moved, failed, skipped };
+});
+ipcMain.handle('wallpaper:desktop', async (event) => { assertTrustedEvent(event); return desktopWallpaper(); });
 ipcMain.handle('wallpaper:list', (event, force) => { assertTrustedEvent(event); return wallpaperLibrary(Boolean(force)); });
 ipcMain.handle('settings:login-item', (event, options) => {
   assertTrustedEvent(event);
