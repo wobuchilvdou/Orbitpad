@@ -25,11 +25,14 @@ function visibleApps() {
 function createFallback() { const fallback = document.createElement('span'); fallback.className = 'fallback'; fallback.textContent = '✦'; return fallback; }
 function togglePinned(id) { const key = normalize(id); state.pinned = state.pinned.some((item) => normalize(item) === key) ? state.pinned.filter((item) => normalize(item) !== key) : [id, ...state.pinned].slice(0, 64); scheduleStateSave(); render(); }
 function createAppCard(appItem, index) {
-  const card = document.createElement('article'); card.className = 'card'; card.style.setProperty('--index', index); card.dataset.id = appItem.id; card.draggable = state.edit; card.tabIndex = 0; card.title = appItem.target;
+  const card = document.createElement('article'); card.className = 'card'; card.style.setProperty('--index', index); card.dataset.id = appItem.id; card.draggable = state.edit; card.tabIndex = 0;
   const icon = appItem.icon ? new Image() : createFallback();
   if (appItem.icon) { icon.src = appItem.icon; icon.alt = ''; icon.addEventListener('error', () => icon.replaceWith(createFallback()), { once: true }); }
   const pin = document.createElement('button'); pin.className = 'pin-action'; pin.type = 'button'; pin.textContent = state.pinned.some((id) => normalize(id) === normalize(appItem.id)) ? '★' : '☆'; pin.title = pin.textContent === '★' ? '取消固定' : '固定到常用应用'; pin.setAttribute('aria-label', pin.title); pin.addEventListener('click', (event) => { event.stopPropagation(); togglePinned(appItem.id); });
   const label = document.createElement('label'); label.textContent = appItem.name; card.append(pin, icon, label);
+  card.title = `${appItem.target}\n右键或按 F2 重命名`;
+  card.addEventListener('contextmenu', (event) => { event.preventDefault(); card.focus(); renameApp(appItem); });
+  card.addEventListener('keydown', (event) => { if (event.key === 'F2') { event.preventDefault(); renameApp(appItem); } });
   card.addEventListener('click', (event) => { if (state.edit) toggleSelection(appItem.id, card, event.ctrlKey || event.metaKey); else launchApp(appItem, card); });
   card.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (state.edit) toggleSelection(appItem.id, card, event.ctrlKey || event.metaKey); else launchApp(appItem, card); } });
   card.addEventListener('dragstart', (event) => { if (!state.edit) return event.preventDefault(); state.dragId = appItem.id; card.classList.add('dragging'); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', appItem.id); });
@@ -72,10 +75,23 @@ const folderNameError = '文件夹名称不能为空，且不能超过 40 个字
 function validFolderName(value, silent = false) { const clean = String(value || '').trim(); if (!clean || clean.length > 40 || /[\\/:*?"<>|]/.test(clean)) { if (!silent) showToast(folderNameError, true); return null; } return clean; }
 let nameDialogResolve = null; let nameDialogOpener = null;
 function closeNameDialog(result) { if (!nameDialogResolve) return; const resolve = nameDialogResolve; nameDialogResolve = null; $('nameDialog').hidden = true; const opener = nameDialogOpener; nameDialogOpener = null; if (opener && document.contains(opener)) opener.focus(); resolve(result); }
-function submitNameDialog() { if (!nameDialogResolve) return; const clean = validFolderName($('nameInput').value, true); if (!clean) { $('nameError').textContent = folderNameError; $('nameInput').focus(); return; } closeNameDialog(clean); }
-async function askFolderName(initialValue = '') {
+function submitNameDialog() {
+  if (!nameDialogResolve) return;
+  const input = $('nameInput');
+  const isApp = $('nameDialog').dataset.kind === 'app';
+  const clean = isApp ? input.value.trim() : validFolderName(input.value, true);
+  if (!clean) {
+    $('nameError').textContent = isApp ? '快捷方式名称不能为空。' : folderNameError;
+    input.focus(); return;
+  }
+  closeNameDialog(clean);
+}
+async function askName(initialValue, kind = 'folder') {
   if (nameDialogResolve) return null;
   const dialog = $('nameDialog'); const input = $('nameInput');
+  dialog.dataset.kind = kind;
+  $('nameDialogTitle').textContent = kind === 'app' ? '重命名快捷方式' : '文件夹名称';
+  input.maxLength = kind === 'app' ? 255 : 40;
   nameDialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   $('nameError').textContent = '';
   input.value = String(initialValue ?? '');
@@ -83,12 +99,24 @@ async function askFolderName(initialValue = '') {
   input.focus(); input.select();
   return new Promise((resolve) => { nameDialogResolve = resolve; });
 }
+async function renameApp(appItem) {
+  const name = await askName(appItem.name, 'app');
+  if (!name || name === appItem.name) return;
+  try {
+    const saved = await window.orbitpad.renameApp(appItem.id, name);
+    const item = state.apps.find((candidate) => normalize(candidate.id) === normalize(appItem.id));
+    if (!item) return;
+    item.name = saved;
+    render();
+    if (!$('folderPanel').hidden) openFolder($('folderPanel').dataset.folder);
+  } catch (error) { showToast(`重命名失败：${error.message}`, true); }
+}
 $('nameConfirm').addEventListener('click', submitNameDialog);
 $('nameCancel').addEventListener('click', () => closeNameDialog(null));
 $('nameDialog').addEventListener('click', (event) => { if (event.target === $('nameDialog')) closeNameDialog(null); });
-$('nameDialog').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); submitNameDialog(); } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeNameDialog(null); } });
-async function createFolder() { if (!state.edit || state.selected.size < 2) return showToast('请先点击“整理”，再选择至少两个应用。', true); const clean = await askFolderName('新文件夹'); if (!clean) return; if (Object.keys(state.folders).some((existing) => normalize(existing) === normalize(clean))) return showToast('已存在同名文件夹。', true); state.folders[clean] = [...state.selected]; state.selected.clear(); scheduleStateSave(); render(); }
-async function renameFolder() { const oldName = $('folderPanel').dataset.folder; const clean = await askFolderName(oldName); if (!clean || clean === oldName) return; if (Object.keys(state.folders).some((name) => normalize(name) === normalize(clean) && name !== oldName)) return showToast('已存在同名文件夹。', true); state.folders[clean] = state.folders[oldName]; delete state.folders[oldName]; $('folderPanel').hidden = true; scheduleStateSave(); render(); }
+$('nameDialog').addEventListener('keydown', (event) => { if (event.isComposing) return; if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); submitNameDialog(); } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeNameDialog(null); } });
+async function createFolder() { if (!state.edit || state.selected.size < 2) return showToast('请先点击“整理”，再选择至少两个应用。', true); const clean = await askName('新文件夹'); if (!clean) return; if (Object.keys(state.folders).some((existing) => normalize(existing) === normalize(clean))) return showToast('已存在同名文件夹。', true); state.folders[clean] = [...state.selected]; state.selected.clear(); scheduleStateSave(); render(); }
+async function renameFolder() { const oldName = $('folderPanel').dataset.folder; const clean = await askName(oldName); if (!clean || clean === oldName) return; if (Object.keys(state.folders).some((name) => normalize(name) === normalize(clean) && name !== oldName)) return showToast('已存在同名文件夹。', true); state.folders[clean] = state.folders[oldName]; delete state.folders[oldName]; $('folderPanel').hidden = true; scheduleStateSave(); render(); }
 function deleteFolder() { const name = $('folderPanel').dataset.folder; if (!name) return; delete state.folders[name]; $('folderPanel').hidden = true; scheduleStateSave(); render(); }
 function setEdit(enabled) { state.edit = enabled; state.selected.clear(); document.body.classList.toggle('editing', enabled); $('edit').textContent = enabled ? '完成' : '整理'; $('folder').disabled = !enabled; $('mode').textContent = enabled ? 'EDIT MODE / 整理' : 'APPLICATIONS / 应用'; $('title').textContent = enabled ? '整理应用' : '所有应用'; render(); }
 

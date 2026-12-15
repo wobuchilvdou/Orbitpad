@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('orbitpad', {
   saveState: (state) => ipcRenderer.invoke('state:save', state),
   saveOrder: (ids) => ipcRenderer.invoke('apps:order', ids),
   launchApp: (id) => ipcRenderer.invoke('app:launch', id),
+  renameApp: (id, name) => ipcRenderer.invoke('app:rename', id, name),
   recycleApp: (id) => ipcRenderer.invoke('app:recycle', id),
   syncDesktop: () => ipcRenderer.invoke('desktop:sync'),
   getDesktopWallpaper: () => ipcRenderer.invoke('wallpaper:desktop'),

@@ -146,14 +146,23 @@ function sanitizeWindow(raw) {
     maximized: Boolean(raw?.maximized),
   };
 }
+function cleanAppName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name.length <= 255 && !/[\x00-\x1f]/.test(name) ? name : '';
+}
 function sanitizeState(raw) {
+  const appNames = {};
+  for (const [id, value] of Object.entries(raw?.appNames || {})) {
+    const name = cleanAppName(value);
+    if (name && id.length <= 500 && path.basename(id) === id && /\.(lnk|url)$/i.test(id)) appNames[normalizeId(id)] = name;
+  }
   const settings = raw?.settings && typeof raw.settings === 'object' ? raw.settings : {};
   const folders = {};
   for (const [name, ids] of Object.entries(raw?.folders && typeof raw.folders === 'object' ? raw.folders : {}).slice(0, 100)) {
     if (typeof name === 'string' && name.trim() && name.length <= 80) folders[name.trim()] = sanitizeIds(ids, 64);
   }
   return {
-    version: 3, recent: sanitizeIds(raw?.recent, 32), pinned: sanitizeIds(raw?.pinned, 64), folders,
+    version: 3, recent: sanitizeIds(raw?.recent, 32), pinned: sanitizeIds(raw?.pinned, 64), folders, appNames,
     wallpaperId: typeof raw?.wallpaperId === 'string' && raw.wallpaperId.length <= 500 ? raw.wallpaperId : '',
     wallpaperIds: sanitizeIds(raw?.wallpaperIds, 200),
     settings: { opacity: clamp(settings.opacity, 70, 100, 92), iconSize: clamp(settings.iconSize, 52, 96, 72), columns: clamp(settings.columns, 6, 14, 10), wallpaperBrightness: clamp(settings.wallpaperBrightness, 45, 140, 100), wallpaperMode: settings.wallpaperMode === 'custom' ? 'custom' : 'desktop', appearance: settings.appearance === 'glass' ? 'glass' : 'wallpaper', glassCard: settings.glassCard === 'card' ? 'card' : 'plain', glassIntensity: clamp(settings.glassIntensity, 30, 100, 100), launchAtLogin: Boolean(settings.launchAtLogin) },
@@ -179,8 +188,9 @@ function cleanStateForApps(apps) {
   const recent = current.recent.filter((id) => available.has(normalizeId(id)));
   const pinned = current.pinned.filter((id) => available.has(normalizeId(id)));
   const folders = Object.fromEntries(Object.entries(current.folders).map(([name, ids]) => [name, ids.filter((id) => available.has(normalizeId(id)))]).filter(([, ids]) => ids.length));
-  if (JSON.stringify({ recent, pinned, folders }) === JSON.stringify({ recent: current.recent, pinned: current.pinned, folders: current.folders })) return current;
-  return saveState({ recent, pinned, folders });
+  const appNames = Object.fromEntries(Object.entries(current.appNames).filter(([id]) => available.has(id)));
+  if (Object.keys(appNames).length === Object.keys(current.appNames).length && JSON.stringify({ recent, pinned, folders }) === JSON.stringify({ recent: current.recent, pinned: current.pinned, folders: current.folders })) return current;
+  return saveState({ recent, pinned, folders, appNames });
 }
 
 function iconPathFor(shortcut, target) {
@@ -233,8 +243,9 @@ function readLnkTargets(directory) {
   return targets;
 }
 function readApps() {
-  let metadata = [];
-  try { metadata = readShortcutMetadata(); } catch {}
+  // 扫描失败不等于快捷方式已删除，保留已有名称和布局。
+  let metadata;
+  try { metadata = readShortcutMetadata(); } catch { return appCache; }
   const apps = [];
   const seenTargets = new Set();
   let invalid = 0; let duplicates = 0;
@@ -256,7 +267,9 @@ function readApps() {
   for (const item of apps) { try { item.icon = fs.existsSync(item.iconPath) ? `data:image/png;base64,${fs.readFileSync(item.iconPath).toString('base64')}` : null; } catch {} delete item.iconPath; }
   const rank = new Map(sanitizeIds(readJson(ORDER_FILE, []), 5000).map((id, index) => [normalizeId(id), index]));
   apps.sort((a, b) => (rank.get(normalizeId(a.id)) ?? Number.MAX_SAFE_INTEGER) - (rank.get(normalizeId(b.id)) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name, 'zh-CN'));
-  appCache = apps; appCacheLoaded = true; scanDiagnostics = { total, valid: apps.length, invalid, duplicates, appDirectory: APP_DIR }; cleanStateForApps(apps); return apps;
+  const { appNames } = cleanStateForApps(apps);
+  for (const item of apps) item.name = appNames[normalizeId(item.id)] || item.name;
+  appCache = apps; appCacheLoaded = true; scanDiagnostics = { total, valid: apps.length, invalid, duplicates, appDirectory: APP_DIR }; return apps;
 }
 function saveOrder(ids) {
   const available = new Map(appCache.map((item) => [normalizeId(item.id), item.id]));
@@ -357,7 +370,20 @@ ipcMain.handle('apps:order', (event, ids) => { assertTrustedEvent(event); if (!a
 ipcMain.handle('state:save', (event, state) => { assertTrustedEvent(event); return saveState(state); });
 ipcMain.handle('apps:diagnostics', (event) => { assertTrustedEvent(event); return scanDiagnostics; });
 ipcMain.handle('app:launch', (event, id) => { assertTrustedEvent(event); const item = resolveVisibleApp(id); runPowerShell(`$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;$shell=New-Object -ComObject WScript.Shell;$shortcut=$shell.CreateShortcut($payload.file);$target=$shortcut.TargetPath;if(-not ($target -match '^https?://' -or (Test-Path -LiteralPath $target -PathType Leaf))){throw '目标程序不存在。'};$params=@{FilePath=$target};if($shortcut.Arguments){$params.ArgumentList=$shortcut.Arguments};if($shortcut.WorkingDirectory -and (Test-Path -LiteralPath $shortcut.WorkingDirectory -PathType Container)){$params.WorkingDirectory=$shortcut.WorkingDirectory};Start-Process @params`, { file: item.file }); return true; });
-ipcMain.handle('app:recycle', (event, id) => { assertTrustedEvent(event); const item = resolveVisibleApp(id); runPowerShell(`$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;Add-Type -AssemblyName Microsoft.VisualBasic;[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($payload.file,'OnlyErrorDialogs','SendToRecycleBin')`, { file: item.file }); appCache = appCache.filter((appItem) => normalizeId(appItem.id) !== normalizeId(item.id)); return true; });
+ipcMain.handle('app:rename', (event, id, value) => {
+  assertTrustedEvent(event);
+  const item = resolveVisibleApp(id);
+  const name = cleanAppName(value);
+  if (!name) throw new Error('请输入有效的快捷方式名称。');
+  const { appNames } = loadState();
+  const key = normalizeId(item.id);
+  if (name === path.parse(item.id).name) delete appNames[key];
+  else appNames[key] = name;
+  saveState({ appNames });
+  item.name = name;
+  return name;
+});
+ipcMain.handle('app:recycle', (event, id) => { assertTrustedEvent(event); const item = resolveVisibleApp(id); runPowerShell(`$payload=$env:ORBITPAD_PAYLOAD|ConvertFrom-Json;Add-Type -AssemblyName Microsoft.VisualBasic;[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($payload.file,'OnlyErrorDialogs','SendToRecycleBin')`, { file: item.file }); appCache = appCache.filter((appItem) => normalizeId(appItem.id) !== normalizeId(item.id)); cleanStateForApps(appCache); return true; });
 ipcMain.handle('desktop:sync', (event) => { assertTrustedEvent(event); let moved = 0; let failed = 0; let skipped = 0; let targets = new Map(); try { targets = readLnkTargets(DESKTOP_DIR); } catch { return { moved, failed, skipped }; } for (const entry of fs.readdirSync(DESKTOP_DIR, { withFileTypes: true })) { if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.lnk') || /^(applauncher|orbitpad|launchpad|reasonixlaunchpad)/i.test(path.basename(entry.name, '.lnk'))) continue; if (!isLaunchableTarget(targets.get(entry.name))) { skipped += 1; continue; } try { const source = path.join(DESKTOP_DIR, entry.name); let target = path.join(APP_DIR, entry.name); for (let index = 2; fs.existsSync(target); index += 1) target = path.join(APP_DIR, `${path.basename(entry.name, '.lnk')} (${index}).lnk`); fs.renameSync(source, target); moved += 1; } catch { failed += 1; } } appCacheLoaded = false; return { moved, failed, skipped }; });
 ipcMain.handle('wallpaper:desktop', (event) => { assertTrustedEvent(event); return desktopWallpaper(); });
 ipcMain.handle('wallpaper:list', (event, force) => { assertTrustedEvent(event); return wallpaperLibrary(Boolean(force)); });
