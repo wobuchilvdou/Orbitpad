@@ -1,66 +1,82 @@
-# Orbitpad
+<p align="center">
+  <img src="OrbitpadElectron/assets/icon.png" alt="Orbitpad" width="112">
+</p>
 
-一个运行在 Windows 上的 macOS Launchpad 风格应用启动台，基于 Electron 与原生 HTML / CSS / JavaScript 构建，无前端框架、无构建步骤。
+<h1 align="center">Orbitpad</h1>
 
-## 功能
+<p align="center">Windows 上的 macOS Launchpad 风格应用启动台</p>
 
-- **应用启动**：扫描 `%APPDATA%\Orbitpad\QuickApps` 中的 `.lnk` / `.url` 快捷方式，保留原始启动参数与工作目录，单击即可启动
-- **图标提取**：通过 Win32 `PrivateExtractIcons` 提取最高 256px 的真实程序图标，按路径与修改时间缓存
-- **搜索**：按应用名称与目标路径实时过滤，`Ctrl + K` 聚焦搜索框
-- **分类筛选**：全部 / 最近 / 工作 / 创作
-- **分页**：自动按窗口尺寸计算每页容量，支持左右翻页、底部圆点与左右方向键
-- **整理模式**：拖拽排序、跨页拖拽（拖到网格左右边缘自动翻页）、多选建文件夹、文件夹重命名与删除（内联对话框，Enter 提交 / Esc 取消）
-- **回收站**：拖入回收站只把 `.lnk` 移入 Windows 回收站，不卸载软件
-- **桌面同步**：把桌面上的快捷方式批量移入应用目录
-- **壁纸**：跟随系统桌面壁纸，或单独选择 Wallpaper Engine 本地壁纸（图片 / 视频 / Web）
-- **外观主题**：壁纸模式与 macOS 天气风格毛玻璃模式互斥切换；图标卡片可选无卡片 / 半透明卡片，并可调背景渐变强度
-- **外观设置**：窗口透明度、图标大小、每行数量、壁纸亮度
-- **窗口行为**：启动即最大化；关闭窗口直接退出，不常驻后台、不保留托盘
-- **单实例**：重复启动会激活已有窗口
-- **开机自启**：设置面板中可开启，默认关闭（仅打包版生效）
-- **可访问性**：键盘方向键导航与翻页、卡片焦点可见、尊重系统「减弱动画」偏好
+<p align="center">
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="最新版本 v2.0.1" src="https://img.shields.io/github/v/release/wobuchilvdou/Orbitpad?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=4B67B4&labelColor=2B3245"></a>
+  <a href="LICENSE"><img alt="PolyForm Noncommercial License" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-PolyForm%20Noncommercial-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/wobuchilvdou/Orbitpad/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/wobuchilvdou/Orbitpad?style=flat-square&logo=github&label=Star&color=4B67B4&labelColor=2B3245"></a>
+</p>
 
+<p align="center">
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="下载 Orbitpad" src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20Orbitpad-4B67B4?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245"></a>
+</p>
 
-## 技术栈
+<p align="center">
+  解压即用的 Windows x64 绿色版。把常用应用、工作工具和创作软件收进一个清爽的启动台。
+</p>
 
-- Electron 35.x
-- electron-packager（打包 Windows x64 绿色目录）
-- 原生 HTML / CSS / JavaScript
-- Windows PowerShell：仅用于读取 `.lnk`、提取图标、启动进程
+<br>
 
-## 目录结构
+<h3 align="center">把应用放回自己的空间</h3>
 
-```text
-Orbitpad/
-├─ OrbitpadElectron/
-│  ├─ main.js                        主进程：扫描、图标、配置、启动、回收、壁纸
-│  ├─ preload.js                     contextBridge 暴露的白名单 IPC
-│  ├─ renderer.js                    渲染、搜索、分页、拖拽、文件夹、设置
-│  ├─ index.html                     页面结构
-│  ├─ style.css                      样式与动画
-│  ├─ package.json                   npm 脚本与依赖
-│  ├─ Set-DesktopElectronShortcut.ps1 生成桌面快捷方式
-│  ├─ assets/icon.png / icon.ico     应用与窗口图标
-│  ├─ assets/social/                 可公开的界面预览图
-│  └─ test/smoke.js                  冒烟测试
-├─ verify_electron_orbitpad.js      验证总入口（依次运行下面两个）
-├─ verify_source.js                  源码静态一致性检查（不依赖 dist）
-├─ verify_packaged.js                打包产物一致性检查（dist 缺失时跳过）
-├─ verify_chinese_shortcut.js        中文快捷方式编码校验
-├─ Orbitpad项目说明书.md            详细项目说明书
-├─ LICENSE                           PolyForm Noncommercial 许可证
-└─ reasonix.toml                     本地工作区配置
-```
+<p align="center">Orbitpad 会扫描快捷方式并提取真实图标，用熟悉的网格界面整理你的 Windows 应用。</p>
 
-## 环境要求
+<p align="center">
+  <img src="OrbitpadElectron/assets/social/screenshot-glass.png" width="100%" alt="Orbitpad 毛玻璃模式界面">
+</p>
+
+<br>
+
+<h3 align="center">壁纸模式，也可以很轻盈</h3>
+
+<p align="center">跟随系统桌面壁纸，或选择 Wallpaper Engine 本地壁纸，让启动台融入桌面。</p>
+
+<p align="center">
+  <img src="OrbitpadElectron/assets/social/screenshot-wallpaper.png" width="100%" alt="Orbitpad Wallpaper 壁纸模式界面">
+</p>
+
+<br>
+
+## 可以做什么
+
+- **一键启动应用**：扫描 `%APPDATA%\Orbitpad\QuickApps` 中的 `.lnk` / `.url` 快捷方式，保留原始启动参数与工作目录。
+- **搜索与分类**：按名称或目标路径实时搜索，并按「全部 / 最近 / 工作 / 创作」筛选。
+- **整理应用**：拖拽排序、跨页拖拽、多选建文件夹、文件夹重命名与删除。
+- **保留原文件**：右键或按 `F2` 修改快捷方式显示名，不改动目标程序；拖入回收站时只移动 `.lnk`。
+- **桌面同步**：将桌面快捷方式批量同步到应用目录。
+- **分页布局**：根据窗口大小自动计算容量，支持圆点、左右按钮和方向键翻页。
+- **两种外观**：Wallpaper 壁纸模式与 macOS 天气风格毛玻璃模式互斥切换。
+- **可调界面**：图标卡片、透明度、图标大小、每行数量、每页行数和壁纸亮度均可设置。
+- **键盘友好**：`Ctrl + K` 聚焦搜索框，方向键导航和翻页，焦点状态清晰可见。
+- **单实例与自启**：重复启动会激活已有窗口；打包版可在设置中开启开机自动启动。
+
+## 下载
+
+<p align="center">
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/Windows%20x64-%E4%B8%8B%E8%BD%BD%E7%BB%BF%E8%89%B2%E7%89%88-4B67B4?style=for-the-badge&logo=windows&logoColor=white&labelColor=2B3245"></a>
+</p>
+
+当前最新版本：**v2.0.1**
+
+1. 打开 [Releases](https://github.com/wobuchilvdou/Orbitpad/releases/latest)。
+2. 下载 `Orbitpad-v2.0.1-win32-x64.zip`。
+3. 解压后运行 `Orbitpad.exe`。
+
+绿色版不写入安装程序，不需要安装向导；应用数据默认保存在 `%APPDATA%\Orbitpad`。
+
+## 从源码运行
+
+### 环境要求
 
 - Windows 10 / 11
 - Node.js 18+
-- 可选：Steam 与 Wallpaper Engine（仅使用壁纸功能时需要）
-
-## 安装与运行
-
-发布版是 Windows x64 绿色目录，解压后直接运行 `Orbitpad.exe`。源码运行需要 Node.js 18+：
+- 可选：Steam 与 Wallpaper Engine（仅使用本地动态壁纸时需要）
 
 ```powershell
 Set-Location "OrbitpadElectron"
@@ -68,7 +84,7 @@ npm install
 npm start
 ```
 
-## 常用脚本
+### 常用脚本
 
 在 `OrbitpadElectron/` 下执行：
 
@@ -81,30 +97,12 @@ npm run verify:packaged # 仅打包产物检查（dist 缺失时跳过）
 npm run package         # 打包到 dist/Orbitpad-win32-x64/
 ```
 
-在仓库根目录执行：
+仓库根目录还提供总验证入口：
 
 ```powershell
-node verify_electron_orbitpad.js   # 依次运行 verify_source.js 与 verify_packaged.js
-node verify_chinese_shortcut.js     # 需要本机存在 %APPDATA%\Orbitpad\QuickApps\钉钉.lnk
+node verify_electron_orbitpad.js
+node verify_chinese_shortcut.js
 ```
-
-`verify_source.js` 做的是动态一致性检查，而不是字符串匹配：它会比对 `main.js` 的 IPC 通道集合与 `preload.js` 的 `invoke` 集合是否完全相等、`renderer.js` 引用的每个 `$('id')` 是否都存在于 `index.html`、入站通道数量是否与 `assertTrustedEvent` 调用数一致。
-
-打包完成后可运行 `Set-DesktopElectronShortcut.ps1` 更新桌面快捷方式。
-
-## 界面预览
-
-第一页使用实际整理后的应用顺序，分别展示两种互斥外观模式：
-
-### 毛玻璃模式
-
-![毛玻璃模式](OrbitpadElectron/assets/social/screenshot-glass.png)
-
-### Wallpaper 壁纸模式
-
-![Wallpaper 壁纸模式](OrbitpadElectron/assets/social/screenshot-wallpaper.png)
-
-截图仅展示应用启动台界面；应用列表和壁纸来自本机运行环境，不会写入发布版数据。
 
 ## 数据位置
 
@@ -114,41 +112,110 @@ node verify_chinese_shortcut.js     # 需要本机存在 %APPDATA%\Orbitpad\Quic
 %APPDATA%\Orbitpad\QuickApps\*.lnk
 ```
 
-可用环境变量 `ORBITPAD_DATA_DIR` 改整个数据根目录，或用 `ORBITPAD_APP_DIR` 单独指定快捷方式目录。旧版 `LAUNCHPAD_*` 变量仍然兼容。
+可用环境变量覆盖默认位置：
 
-首次运行时会自动迁移旧数据，无需手动处理：
-
-- 旧版桌面 `QuickApps` 目录会迁移到新的应用目录；
-- 旧版 `%APPDATA%\Launchpad` 的 `QuickApps` 与 `config` 会复制到 `%APPDATA%\Orbitpad`，保留快捷方式、排序、文件夹与界面设置；旧目录不会被删除。
+- `ORBITPAD_DATA_DIR`：替换整个数据根目录。
+- `ORBITPAD_APP_DIR`：单独指定快捷方式目录。
+- 旧版 `LAUNCHPAD_*` 环境变量仍然兼容。
 
 配置保存在 `%APPDATA%\Orbitpad\config\`：
 
-- `electron-orbitpad-order.json`：应用排序
-- `electron-orbitpad-state.json`：最近使用、固定项、文件夹、界面设置、窗口位置
+- `electron-orbitpad-order.json`：应用排序。
+- `electron-orbitpad-state.json`：最近使用、固定项、文件夹、界面设置和窗口位置。
 
-图标缓存位于 `%TEMP%\OrbitpadElectronIcons`。
+首次运行会自动迁移旧版 Launchpad 数据，旧目录不会被删除。
 
-## 壁纸
+## 壁纸支持
 
-- `desktop`：读取注册表 `HKCU:\Control Panel\Desktop` 的 `WallPaper`，并回退到 Wallpaper Engine 生成的覆盖图
-- `custom`：扫描各 Steam 库的 `steamapps\workshop\content\431960`，支持图片、视频、Web 三种媒体
+- `desktop`：读取系统桌面壁纸，并回退到 Wallpaper Engine 生成的覆盖图。
+- `custom`：扫描 Steam 库中的 Wallpaper Engine 内容，支持图片、视频和 Web 壁纸。
+- `scene.pkg` 场景壁纸无法直接渲染，请先在 Wallpaper Engine 中设为桌面壁纸，再使用「跟随系统桌面壁纸」模式。
 
-`scene.pkg` 场景壁纸无法直接渲染，请在 Wallpaper Engine 中设为桌面壁纸后使用「跟随系统桌面壁纸」模式。不要用预览图或缩略图伪装实时画面。
+预览图和缩略图不会被伪装成实时壁纸。
+
+## 技术栈
+
+- Electron 35.x
+- electron-packager（Windows x64 绿色目录）
+- 原生 HTML / CSS / JavaScript
+- Windows PowerShell：仅用于读取 `.lnk`、提取图标、启动进程和读取壁纸信息
+
+目录结构：
+
+```text
+Orbitpad/
+├─ OrbitpadElectron/
+│  ├─ main.js                         主进程：扫描、图标、配置、启动、回收、壁纸
+│  ├─ preload.js                      contextBridge 暴露的白名单 IPC
+│  ├─ renderer.js                     渲染、搜索、分页、拖拽、文件夹、设置
+│  ├─ index.html                      页面结构
+│  ├─ style.css                       样式与动画
+│  ├─ package.json                    npm 脚本与依赖
+│  ├─ assets/icon.png / icon.ico      应用与窗口图标
+│  ├─ assets/social/                  README 界面预览图
+│  └─ test/smoke.js                   冒烟测试
+├─ verify_electron_orbitpad.js       验证总入口
+├─ verify_source.js                   源码静态一致性检查
+├─ verify_packaged.js                 打包产物一致性检查
+├─ verify_chinese_shortcut.js         中文快捷方式编码校验
+├─ Orbitpad项目说明书.md               详细项目说明书
+└─ LICENSE                            PolyForm Noncommercial 许可证
+```
 
 ## 安全设计
 
-- `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`
-- 页面启用 CSP，脚本仅允许同源
-- 每个 IPC 调用都校验来源窗口、主 frame 与本地页面 URL
-- 禁止外部导航与新窗口
-- 启动目标仅限当前可见的快捷方式，且仅允许普通文件或 `http/https`
-- PowerShell 参数通过 JSON 环境变量传递，不做字符串拼接
-- 渲染层仅使用 `textContent` 与 DOM API
+- `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。
+- 页面启用 CSP，脚本仅允许同源资源。
+- 每个 IPC 调用都校验来源窗口、主 frame 与本地页面 URL。
+- 禁止外部导航与新窗口。
+- 启动目标仅限当前可见的快捷方式，且仅允许普通文件或 `http/https`。
+- PowerShell 参数通过 JSON 环境变量传递，不做字符串拼接。
+- 渲染层仅使用 `textContent` 与 DOM API。
+
+## 常见问题
+
+<details>
+<summary><b>Orbitpad 会卸载或修改我的应用吗？</b></summary>
+<br>
+
+不会。Orbitpad 只读取快捷方式并启动目标程序。整理、重命名和排序作用于快捷方式或 Orbitpad 自己的配置；拖入回收站时只会把快捷方式移入 Windows 回收站，不会卸载软件。
+
+</details>
+
+<details>
+<summary><b>应用数据保存在哪里？</b></summary>
+<br>
+
+默认在 `%APPDATA%\Orbitpad`。快捷方式位于 `QuickApps`，排序、最近使用、文件夹和界面设置位于 `config`。也可以使用 `ORBITPAD_DATA_DIR` 或 `ORBITPAD_APP_DIR` 自定义位置。
+
+</details>
+
+<details>
+<summary><b>为什么有些动态壁纸不能直接显示？</b></summary>
+<br>
+
+Wallpaper Engine 的 `scene.pkg` 是场景资源，不能直接作为网页媒体渲染。请在 Wallpaper Engine 中先把它设置为桌面壁纸，再让 Orbitpad 跟随系统桌面壁纸；图片、视频和 Web 壁纸可以从本地库直接选择。
+
+</details>
+
+<details>
+<summary><b>如何修改应用在 Orbitpad 中的显示名称？</b></summary>
+<br>
+
+选中应用后右键，或按 `F2`，输入新的显示名即可。这个名称只保存在 Orbitpad 的状态文件中，不会改动原始快捷方式目标和文件名。
+
+</details>
+
+<details>
+<summary><b>可以开机自动启动吗？</b></summary>
+<br>
+
+可以。打包版在「设置」中勾选「开机自动启动」即可；源码运行时该选项不会启用。
+
+</details>
 
 ## 许可证
 
 本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。允许个人和非商业项目使用、修改与分发；未经许可不得用于商业活动。
 
-## 说明
-
-打包产物（`OrbitpadElectron/dist/`）与 `node_modules/` 不纳入版本控制，请本地执行 `npm run package` 生成。
+<p align="center"><sub>Orbitpad 是一个面向 Windows 的个人应用启动台，灵感来自 macOS Launchpad。</sub></p>
