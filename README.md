@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
-  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="最新版本 v2.0.1" src="https://img.shields.io/github/v/release/wobuchilvdou/Orbitpad?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=4B67B4&labelColor=2B3245"></a>
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="最新版本 v2.0.2" src="https://img.shields.io/github/v/release/wobuchilvdou/Orbitpad?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=4B67B4&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="PolyForm Noncommercial License" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-PolyForm%20Noncommercial-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://github.com/wobuchilvdou/Orbitpad/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/wobuchilvdou/Orbitpad?style=flat-square&logo=github&label=Star&color=4B67B4&labelColor=2B3245"></a>
 </p>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  解压即用的 Windows x64 绿色版。把常用应用、工作工具和创作软件收进一个清爽的启动台。
+  Windows x64 安装版。把常用应用、工作工具和创作软件收进一个清爽的启动台。
 </p>
 
 <br>
@@ -59,16 +59,16 @@
 ## 下载
 
 <p align="center">
-  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/Windows%20x64-%E4%B8%8B%E8%BD%BD%E7%BB%BF%E8%89%B2%E7%89%88-4B67B4?style=for-the-badge&logo=windows&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/Windows%20x64-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E7%89%88-4B67B4?style=for-the-badge&logo=windows&logoColor=white&labelColor=2B3245"></a>
 </p>
 
-当前最新版本：**v2.0.1**
+当前最新版本：**v2.0.2**
 
 1. 打开 [Releases](https://github.com/wobuchilvdou/Orbitpad/releases/latest)。
-2. 下载发布页提供的 `Orbitpad-v2.0.1-win32-x64.zip`。这是发布附件，不是 `npm run package` 直接生成的文件。
-3. 解压后运行 `Orbitpad.exe`。
+2. 下载发布页提供的 `Orbitpad-Setup-2.0.2.exe`，双击按向导安装。
+3. 安装程序会创建桌面和开始菜单快捷方式，也可从 Windows 应用列表启动；可通过系统设置卸载。
 
-绿色版不写入安装程序，不需要安装向导；应用数据默认保存在 `%APPDATA%\Orbitpad`。
+安装到当前用户目录，无需管理员权限；应用数据默认保存在 `%APPDATA%\Orbitpad`。
 
 ## 从源码运行
 

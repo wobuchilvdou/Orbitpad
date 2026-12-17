@@ -60,6 +60,8 @@ for (const needle of [
   'sandbox: true',
   'webviewTag: false',
   'isTrustedEvent',
+  'fs.realpathSync(senderFsPath)',
+  'decodeURIComponent(senderUrl.pathname)',
   'assertTrustedEvent',
   'will-navigate',
   'setWindowOpenHandler',

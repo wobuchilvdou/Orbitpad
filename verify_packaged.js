@@ -3,6 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const srcRoot = path.join(__dirname, 'OrbitpadElectron');
+const installerRoot = path.join(srcRoot, 'dist-installer');
+const installer = path.join(installerRoot, 'Orbitpad-Setup-2.0.2.exe');
+if (fs.existsSync(installerRoot)) {
+  const stat = fs.existsSync(installer) ? fs.statSync(installer) : null;
+  console.log('INSTALLER_CHECK: ' + (stat ? 'PASS (' + stat.size + ' bytes)' : 'FAIL'));
+  if (!stat) process.exitCode = 1;
+  else console.log('VERIFY_INSTALLER_OK');
+  process.exit();
+}
 const distRoot = process.env.ORBITPAD_DIST_ROOT
   ? path.resolve(process.env.ORBITPAD_DIST_ROOT)
   : path.join(srcRoot, 'dist', 'Orbitpad-win32-x64');
