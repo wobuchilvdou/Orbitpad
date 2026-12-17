@@ -48,8 +48,8 @@
 - **一键启动应用**：扫描 `%APPDATA%\Orbitpad\QuickApps` 中的 `.lnk` / `.url` 快捷方式，保留原始启动参数与工作目录。
 - **搜索与分类**：按名称或目标路径实时搜索，并按「全部 / 最近 / 工作 / 创作」筛选。
 - **整理应用**：拖拽排序、跨页拖拽、多选建文件夹、文件夹重命名与删除。
-- **保留原文件**：右键或按 `F2` 修改快捷方式显示名，不改动目标程序；拖入回收站时只移动 `.lnk`。
-- **桌面同步**：将桌面快捷方式批量同步到应用目录。
+- **保留原文件**：右键或按 `F2` 修改快捷方式显示名，不改动目标程序；拖入回收站时只移动对应的 `.lnk` / `.url` 快捷方式。
+- **桌面同步**：将个人桌面上的可启动 `.lnk` 快捷方式移动到应用目录，原件会离开桌面；公共桌面快捷方式则复制到应用目录。
 - **分页布局**：根据窗口大小自动计算容量，支持圆点、左右按钮和方向键翻页。
 - **两种外观**：Wallpaper 壁纸模式与 macOS 天气风格毛玻璃模式互斥切换。
 - **可调界面**：图标卡片、透明度、图标大小、每行数量、每页行数和壁纸亮度均可设置。
@@ -65,7 +65,7 @@
 当前最新版本：**v2.0.1**
 
 1. 打开 [Releases](https://github.com/wobuchilvdou/Orbitpad/releases/latest)。
-2. 下载 `Orbitpad-v2.0.1-win32-x64.zip`。
+2. 下载发布页提供的 `Orbitpad-v2.0.1-win32-x64.zip`。这是发布附件，不是 `npm run package` 直接生成的文件。
 3. 解压后运行 `Orbitpad.exe`。
 
 绿色版不写入安装程序，不需要安装向导；应用数据默认保存在 `%APPDATA%\Orbitpad`。
@@ -75,7 +75,7 @@
 ### 环境要求
 
 - Windows 10 / 11
-- Node.js 18+
+- Node.js 22+（完整冒烟测试使用 `Promise.withResolvers`）
 - 可选：Steam 与 Wallpaper Engine（仅使用本地动态壁纸时需要）
 
 ```powershell
@@ -94,15 +94,17 @@ npm test                # 冒烟测试
 npm run verify          # check + test + 源码静态检查
 npm run verify:source   # 仅源码静态检查
 npm run verify:packaged # 仅打包产物检查（dist 缺失时跳过）
-npm run package         # 打包到 dist/Orbitpad-win32-x64/
+npm run package         # 生成 dist/Orbitpad-win32-x64/ 绿色目录，不生成安装程序或 zip
 ```
 
-仓库根目录还提供总验证入口：
+仓库根目录还提供两个范围不同的验证入口：
 
 ```powershell
-node verify_electron_orbitpad.js
-node verify_chinese_shortcut.js
+node verify_electron_orbitpad.js  # 仅运行 verify_source.js 与 verify_packaged.js
+node verify_chinese_shortcut.js   # 读取本机 %APPDATA%\Orbitpad\QuickApps\钉钉.lnk，并要求目标包含 DingDing
 ```
+
+`verify_chinese_shortcut.js` 依赖本机已有的钉钉快捷方式；没有该快捷方式或目标路径不含 `DingDing` 时会失败。完整验证（`npm run verify`）需要 Node.js 22+；`verify_electron_orbitpad.js` 不会运行 `npm test`。
 
 ## 数据位置
 
@@ -116,6 +118,7 @@ node verify_chinese_shortcut.js
 
 - `ORBITPAD_DATA_DIR`：替换整个数据根目录。
 - `ORBITPAD_APP_DIR`：单独指定快捷方式目录。
+- `ORBITPAD_DESKTOP_DIR`：覆盖个人桌面快捷方式同步目录。
 - 旧版 `LAUNCHPAD_*` 环境变量仍然兼容。
 
 配置保存在 `%APPDATA%\Orbitpad\config\`：
@@ -123,7 +126,7 @@ node verify_chinese_shortcut.js
 - `electron-orbitpad-order.json`：应用排序。
 - `electron-orbitpad-state.json`：最近使用、固定项、文件夹、界面设置和窗口位置。
 
-首次运行会自动迁移旧版 Launchpad 数据，旧目录不会被删除。
+首次运行会自动迁移旧版 Launchpad 数据。旧版桌面快捷方式目录 `D:\Desktop\QuickApps` 中的文件会被迁移到新的应用目录，迁移流程最后会删除该旧目录；请确认其中没有需要保留的非快捷方式文件。
 
 ## 壁纸支持
 
@@ -138,7 +141,7 @@ node verify_chinese_shortcut.js
 - Electron 35.x
 - electron-packager（Windows x64 绿色目录）
 - 原生 HTML / CSS / JavaScript
-- Windows PowerShell：仅用于读取 `.lnk`、提取图标、启动进程和读取壁纸信息
+- Windows PowerShell：用于读取 `.lnk`、提取图标、将快捷方式移入回收站和读取壁纸信息；启动应用由 Electron 的 `shell.openPath()` 完成
 
 目录结构：
 
@@ -153,7 +156,8 @@ Orbitpad/
 │  ├─ package.json                    npm 脚本与依赖
 │  ├─ assets/icon.png / icon.ico      应用与窗口图标
 │  ├─ assets/social/                  README 界面预览图
-│  └─ test/smoke.js                   冒烟测试
+│  ├─ test/smoke.js                   冒烟测试
+│  └─ Set-DesktopElectronShortcut.ps1 创建并校验桌面 Orbitpad 快捷方式
 ├─ verify_electron_orbitpad.js       验证总入口
 ├─ verify_source.js                   源码静态一致性检查
 ├─ verify_packaged.js                 打包产物一致性检查
