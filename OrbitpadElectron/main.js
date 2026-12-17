@@ -115,7 +115,27 @@ function clamp(value, min, max, fallback) { const number = Number(value); return
 function sanitizeIds(value, maximum = 200) { if (!Array.isArray(value)) return []; const seen = new Set(); return value.filter((id) => typeof id === 'string' && id.trim() && id.length <= 500 && !seen.has(normalizeId(id)) && seen.add(normalizeId(id))).slice(0, maximum); }
 
 function isTrustedEvent(event) {
-  return Boolean(mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame && event.senderFrame.url === pathToFileURL(path.join(__dirname, 'index.html')).href);
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) return false;
+  try {
+    const senderUrl = new URL(event.senderFrame.url);
+    const expectedUrl = pathToFileURL(path.join(__dirname, 'index.html'));
+    if (senderUrl.protocol !== 'file:' || expectedUrl.protocol !== 'file:') return false;
+    const senderPath = decodeURIComponent(senderUrl.pathname);
+    const expectedPath = decodeURIComponent(expectedUrl.pathname);
+    const toFsPath = (value) => {
+      const pathname = process.platform === 'win32' && /^\/[A-Za-z]:/.test(value) ? value.slice(1) : value;
+      return path.normalize(process.platform === 'win32' ? pathname.replace(/\//g, '\\') : pathname);
+    };
+    const senderFsPath = toFsPath(senderPath);
+    const expectedFsPath = toFsPath(expectedPath);
+    try {
+      return path.resolve(fs.realpathSync(senderFsPath)) === path.resolve(fs.realpathSync(expectedFsPath));
+    } catch {
+      return path.resolve(senderFsPath).toLocaleLowerCase('en-US') === path.resolve(expectedFsPath).toLocaleLowerCase('en-US');
+    }
+  } catch {
+    return false;
+  }
 }
 function assertTrustedEvent(event) { if (!isTrustedEvent(event)) throw new Error('未经授权的窗口请求。'); }
 

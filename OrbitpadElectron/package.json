@@ -1,6 +1,6 @@
 {
   "name": "orbitpad",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "description": "Orbitpad - a macOS Launchpad-inspired Windows app launcher",
   "main": "main.js",
@@ -11,10 +11,39 @@
     "verify": "npm run check && npm test && npm run verify:source",
     "verify:source": "node ../verify_source.js",
     "verify:packaged": "node ../verify_packaged.js",
-    "package": "electron-packager . Orbitpad --platform=win32 --arch=x64 --out=dist --overwrite --prune=true --icon=assets/icon.ico"
+    "package": "electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
     "electron-packager": "^17.1.2"
+  },
+  "build": {
+    "appId": "com.orbitpad.electron",
+    "productName": "Orbitpad",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "**/*",
+      "!dist/**",
+      "!dist-installer/**"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "Orbitpad-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orbitpad",
+      "uninstallDisplayName": "Orbitpad"
+    }
   }
 }
