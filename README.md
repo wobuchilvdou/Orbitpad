@@ -4,7 +4,7 @@
 
 <h1 align="center">Orbitpad</h1>
 
-<p align="center">Windows 上的 macOS Launchpad 风格应用启动台</p>
+<p align="center">Windows 应用启动台：用图标网格搜索、启动和整理常用应用</p>
 
 <p align="center">
   <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
@@ -51,7 +51,7 @@
 - **保留原文件**：右键或按 `F2` 修改快捷方式显示名，不改动目标程序；拖入回收站时只移动对应的 `.lnk` / `.url` 快捷方式。
 - **桌面同步**：将个人桌面上的可启动 `.lnk` 快捷方式移动到应用目录，原件会离开桌面；公共桌面快捷方式则复制到应用目录。
 - **分页布局**：根据窗口大小自动计算容量，支持圆点、左右按钮和方向键翻页。
-- **两种外观**：Wallpaper 壁纸模式与 macOS 天气风格毛玻璃模式互斥切换。
+- **两种外观**：壁纸模式与毛玻璃模式互斥切换。
 - **可调界面**：图标卡片、透明度、图标大小、每行数量、每页行数和壁纸亮度均可设置。
 - **键盘友好**：`Ctrl + K` 聚焦搜索框，方向键导航和翻页，焦点状态清晰可见。
 - **单实例与自启**：重复启动会激活已有窗口；打包版可在设置中开启开机自动启动。
@@ -126,7 +126,7 @@ node verify_chinese_shortcut.js   # 读取本机 %APPDATA%\Orbitpad\QuickApps\�
 - `electron-orbitpad-order.json`：应用排序。
 - `electron-orbitpad-state.json`：最近使用、固定项、文件夹、界面设置和窗口位置。
 
-首次运行会自动迁移旧版 Launchpad 数据。旧版桌面快捷方式目录 `D:\Desktop\QuickApps` 中的文件会被迁移到新的应用目录，迁移流程最后会删除该旧目录；请确认其中没有需要保留的非快捷方式文件。
+首次运行会自动迁移旧版本数据。旧版桌面快捷方式目录 `D:\Desktop\QuickApps` 中的文件会被迁移到新的应用目录，迁移流程最后会删除该旧目录；请确认其中没有需要保留的非快捷方式文件。
 
 ## 壁纸支持
 
@@ -222,4 +222,4 @@ Wallpaper Engine 的 `scene.pkg` 是场景资源，不能直接作为网页媒�
 
 本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。允许个人和非商业项目使用、修改与分发；未经许可不得用于商业活动。
 
-<p align="center"><sub>Orbitpad 是一个面向 Windows 的个人应用启动台，灵感来自 macOS Launchpad。</sub></p>
+<p align="center"><sub>Orbitpad 是一个面向 Windows 的个人应用启动台。</sub></p>
