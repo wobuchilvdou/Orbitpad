@@ -480,7 +480,7 @@ ipcMain.handle('desktop:sync', async (event) => {
     let targets; let entries;
     try { targets = await readLnkTargets(directory); entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { failed += 1; continue; }
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.lnk') || /^(applauncher|orbitpad|launchpad|reasonixlaunchpad)/i.test(path.basename(entry.name, '.lnk'))) continue;
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.lnk') || /^(applauncher|orbitpad|launchpad)/i.test(path.basename(entry.name, '.lnk'))) continue;
       if (!isLaunchableTarget(targets.get(entry.name))) { skipped += 1; continue; }
       try {
         const source = path.join(directory, entry.name);
