@@ -1,6 +1,6 @@
 {
   "name": "orbitpad",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "private": true,
   "description": "Orbitpad - a macOS Launchpad-inspired Windows app launcher",
   "main": "main.js",
@@ -27,7 +27,8 @@
     "files": [
       "**/*",
       "!dist/**",
-      "!dist-installer/**"
+      "!dist-installer/**",
+      "!assets/social/**"
     ],
     "win": {
       "icon": "assets/icon.ico",

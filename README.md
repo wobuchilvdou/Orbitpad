@@ -6,9 +6,11 @@
 
 <p align="center">Windows 应用启动台：用图标网格搜索、启动和整理常用应用</p>
 
+https://github.com/user-attachments/assets/37e1cb3f-6231-4ea9-a1e5-cf0428338fe8
+
 <p align="center">
   <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-4B67B4?style=flat-square&logo=windows&logoColor=white&labelColor=2B3245"></a>
-  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="最新版本 v2.0.2" src="https://img.shields.io/github/v/release/wobuchilvdou/Orbitpad?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=4B67B4&labelColor=2B3245"></a>
+  <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="最新版本 v2.0.3" src="https://img.shields.io/github/v/release/wobuchilvdou/Orbitpad?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=4B67B4&labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="PolyForm Noncommercial License" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-PolyForm%20Noncommercial-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://github.com/wobuchilvdou/Orbitpad/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/wobuchilvdou/Orbitpad?style=flat-square&logo=github&label=Star&color=4B67B4&labelColor=2B3245"></a>
 </p>
@@ -52,9 +54,9 @@
 - **桌面同步**：将个人桌面上的可启动 `.lnk` 快捷方式移动到应用目录，原件会离开桌面；公共桌面快捷方式则复制到应用目录。
 - **分页布局**：根据窗口大小自动计算容量，支持圆点、左右按钮和方向键翻页。
 - **两种外观**：壁纸模式与毛玻璃模式互斥切换。
-- **可调界面**：图标卡片、透明度、图标大小、每行数量、每页行数和壁纸亮度均可设置。
+- **可调界面**：图标卡片、界面底色强度、图标大小、每行数量、每页行数和壁纸亮度均可设置。
 - **键盘友好**：`Ctrl + K` 聚焦搜索框，方向键导航和翻页，焦点状态清晰可见。
-- **单实例与自启**：重复启动会激活已有窗口；打包版可在设置中开启开机自动启动。
+- **单实例与自启**：重复启动会激活已有窗口；打包版可在设置中勾选「登录 Windows 时启动」。
 
 ## 下载
 
@@ -62,10 +64,10 @@
   <a href="https://github.com/wobuchilvdou/Orbitpad/releases/latest"><img alt="从 GitHub Releases 下载" src="https://img.shields.io/badge/Windows%20x64-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E7%89%88-4B67B4?style=for-the-badge&logo=windows&logoColor=white&labelColor=2B3245"></a>
 </p>
 
-当前最新版本：**v2.0.2**
+当前最新版本：**v2.0.3**
 
 1. 打开 [Releases](https://github.com/wobuchilvdou/Orbitpad/releases/latest)。
-2. 下载发布页提供的 `Orbitpad-Setup-2.0.2.exe`，双击按向导安装。
+2. 下载发布页提供的 `Orbitpad-Setup-2.0.3.exe`，双击按向导安装。
 3. 安装程序会创建桌面和开始菜单快捷方式，也可从 Windows 应用列表启动；可通过系统设置卸载。
 
 安装到当前用户目录，无需管理员权限；应用数据默认保存在 `%APPDATA%\Orbitpad`。
@@ -211,10 +213,10 @@ Wallpaper Engine 的 `scene.pkg` 是场景资源，不能直接作为网页媒�
 </details>
 
 <details>
-<summary><b>可以开机自动启动吗？</b></summary>
+<summary><b>支持登录 Windows 时自动启动吗？</b></summary>
 <br>
 
-可以。打包版在「设置」中勾选「开机自动启动」即可；源码运行时该选项不会启用。
+可以。打包版在「设置」中勾选「登录 Windows 时启动」即可；源码运行时该选项不会启用。
 
 </details>
 

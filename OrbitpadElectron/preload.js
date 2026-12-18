@@ -16,4 +16,6 @@ contextBridge.exposeInMainWorld('orbitpad', {
   setLoginItem: (enabled) => ipcRenderer.invoke('settings:login-item', { enabled: Boolean(enabled) }),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   close: () => ipcRenderer.invoke('window:close'),
+  onPrepareClose: (callback) => ipcRenderer.on('window:prepare-close', () => callback()),
+  finishClose: (saved) => ipcRenderer.invoke('window:finish-close', saved === true),
 });
