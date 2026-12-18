@@ -1,10 +1,13 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, net, protocol, shell } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile, spawnSync } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
 const { pathToFileURL } = require('node:url');
+
+const WALLPAPER_SCHEME = 'orbitpad-wallpaper';
+protocol.registerSchemesAsPrivileged([{ scheme: WALLPAPER_SCHEME, privileges: { standard: true, secure: true } }]);
 
 // 单实例锁：必须在 app.whenReady() 之前。第二个实例直接退出，由第一个实例接管。
 if (!app.requestSingleInstanceLock()) {
@@ -39,8 +42,11 @@ let appCache = [];
 let appCacheLoaded = false;
 let wallpaperCache = null;
 let wallpaperCacheAt = 0;
+const webWallpaperRoots = new Map();
 let scanDiagnostics = { total: 0, valid: 0, invalid: 0, duplicates: 0, appDirectory: APP_DIR };
 let windowSaveTimer = null;
+let closePending = false;
+let closeReady = false;
 
 function ensureDirectory(directory) { try { fs.mkdirSync(directory, { recursive: true }); return true; } catch { return false; } }
 
@@ -187,7 +193,7 @@ function sanitizeState(raw) {
     if (name && id.length <= 500 && path.basename(id) === id && /\.(lnk|url)$/i.test(id)) appNames[normalizeId(id)] = name;
   }
   const settings = raw?.settings && typeof raw.settings === 'object' ? raw.settings : {};
-  const folders = {};
+  const folders = Object.create(null);
   for (const [name, ids] of Object.entries(raw?.folders && typeof raw.folders === 'object' ? raw.folders : {}).slice(0, 100)) {
     if (typeof name === 'string' && name.trim() && name.length <= 80) folders[name.trim()] = sanitizeIds(ids, 64);
   }
@@ -195,7 +201,7 @@ function sanitizeState(raw) {
     version: 3, recent: sanitizeIds(raw?.recent, 32), pinned: sanitizeIds(raw?.pinned, 64), folders, appNames,
     wallpaperId: typeof raw?.wallpaperId === 'string' && raw.wallpaperId.length <= 500 ? raw.wallpaperId : '',
     wallpaperIds: sanitizeIds(raw?.wallpaperIds, 200),
-    settings: { opacity: clamp(settings.opacity, 70, 100, 92), iconSize: clamp(settings.iconSize, 52, 96, 72), columns: clamp(settings.columns, 6, 14, 10), rowsPerPage: clamp(settings.rowsPerPage, 0, 6, 0), wallpaperBrightness: clamp(settings.wallpaperBrightness, 45, 140, 100), wallpaperMode: settings.wallpaperMode === 'custom' ? 'custom' : 'desktop', appearance: settings.appearance === 'glass' ? 'glass' : 'wallpaper', glassCard: settings.glassCard === 'card' ? 'card' : 'plain', glassIntensity: clamp(settings.glassIntensity, 30, 100, 100), launchAtLogin: Boolean(settings.launchAtLogin) },
+    settings: { opacity: clamp(settings.opacity, 70, 100, 92), iconSize: clamp(settings.iconSize, 52, 96, 72), columns: clamp(settings.columns, 6, 14, 10), rowsPerPage: clamp(settings.rowsPerPage, 0, 6, 0), wallpaperBrightness: clamp(settings.wallpaperBrightness, 45, 140, 100), wallpaperMode: settings.wallpaperMode === 'custom' ? 'custom' : 'desktop', appearance: settings.appearance === 'glass' ? 'glass' : 'wallpaper', glassCard: settings.glassCard === 'card' ? 'card' : 'plain', glassIntensity: clamp(settings.glassIntensity, 30, 100, 100) },
     window: sanitizeWindow(raw?.window),
   };
 }
@@ -355,6 +361,25 @@ function findWallpaperMedia(folder) {
   if (hasScenePackage) return { type: 'scene', available: false, reason: '这是 Wallpaper Engine 的 scene.pkg 场景壁纸，只能由 Wallpaper Engine 渲染。请在 Wallpaper Engine 中设为桌面壁纸后使用“跟随系统桌面壁纸”。' };
   return { type: 'unsupported', available: false, reason: '未找到可直接使用的原始图片、视频或 Web 壁纸资源。' };
 }
+function webWallpaperUrl(folder) {
+  const host = crypto.createHash('sha256').update(normalizeId(folder)).digest('hex');
+  return `${WALLPAPER_SCHEME}://${host}/index.html`;
+}
+async function serveWebWallpaper(request) {
+  try {
+    const url = new URL(request.url);
+    const root = webWallpaperRoots.get(url.hostname);
+    if (!root || request.method !== 'GET') return new Response(null, { status: 404 });
+    const pathname = decodeURIComponent(url.pathname);
+    if (/[\\:\x00]/.test(pathname)) return new Response(null, { status: 404 });
+    const realRoot = await fs.promises.realpath(root);
+    const file = await fs.promises.realpath(path.resolve(realRoot, '.' + pathname));
+    const relative = path.relative(realRoot, file);
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return new Response(null, { status: 404 });
+    if (!(await fs.promises.stat(file)).isFile()) return new Response(null, { status: 404 });
+    return await net.fetch(pathToFileURL(file).href);
+  } catch { return new Response(null, { status: 404 }); }
+}
 async function wallpaperLibrary(force = false) {
   if (!force && wallpaperCache && Date.now() - wallpaperCacheAt < 30000) return wallpaperCache;
   const items = [];
@@ -365,13 +390,17 @@ async function wallpaperLibrary(force = false) {
     for (const directory of directories) {
       const folder = path.join(contentDir, directory.name); const media = findWallpaperMedia(folder); let name = `Wallpaper ${directory.name}`;
       const project = readJson(path.join(folder, 'project.json'), {}); name = String(project.title || project.general?.title || name).replace(/[\r\n]+/g, ' ').slice(0, 120);
-      items.push({ id: folder, name, mediaType: media.type, available: media.available, reason: media.reason || '', source: media.file ? pathToFileURL(media.file).href : '' });
+      items.push({ id: folder, name, mediaType: media.type, available: media.available, reason: media.reason || '', source: media.type === 'web' ? webWallpaperUrl(folder) : media.file ? pathToFileURL(media.file).href : '' });
       scanned += 1;
       if (scanned % 20 === 0) await new Promise((resolve) => setImmediate(resolve));
     }
   }
-  const unique = new Map(); for (const item of items) { const key = normalizeId(item.name); if (!unique.has(key) || (item.available && !unique.get(key).available)) unique.set(key, item); }
+  const unique = new Map(); for (const item of items) { const key = normalizeId(item.id); if (!unique.has(key) || (item.available && !unique.get(key).available)) unique.set(key, item); }
   wallpaperCache = [...unique.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')).slice(0, MAX_WALLPAPERS);
+  webWallpaperRoots.clear();
+  for (const item of wallpaperCache) {
+    if (item.mediaType === 'web') webWallpaperRoots.set(new URL(item.source).hostname, item.id);
+  }
   wallpaperCacheAt = Date.now();
   return wallpaperCache;
 }
@@ -390,8 +419,17 @@ function createWindow() {
     try { saveState({ window: { bounds, maximized: mainWindow.isMaximized() } }); } catch (error) { console.warn(`保存窗口位置失败：${error.message}`); }
   };
   const saveWindow = () => { clearTimeout(windowSaveTimer); windowSaveTimer = setTimeout(saveWindowNow, 250); };
-  mainWindow.on('resize', saveWindow); mainWindow.on('move', saveWindow); mainWindow.on('close', saveWindowNow);
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('resize', saveWindow);
+  mainWindow.on('move', saveWindow);
+  mainWindow.on('close', (event) => {
+    const contents = mainWindow.webContents;
+    if (closeReady || contents.isCrashed() || contents.isLoadingMainFrame()) { saveWindowNow(); return; }
+    event.preventDefault();
+    if (closePending) return;
+    closePending = true;
+    contents.send('window:prepare-close');
+  });
+  mainWindow.on('closed', () => { mainWindow = null; closePending = false; closeReady = false; });
   mainWindow.once('ready-to-show', () => { mainWindow.maximize(); mainWindow.show(); });
 }
 
@@ -474,13 +512,24 @@ ipcMain.handle('wallpaper:list', (event, force) => { assertTrustedEvent(event); 
 ipcMain.handle('settings:login-item', (event, options) => {
   assertTrustedEvent(event);
   if (!app.isPackaged) return { enabled: false, available: false };
-  if (options && typeof options === 'object' && typeof options.enabled === 'boolean') {
-    app.setLoginItemSettings({ openAtLogin: options.enabled, path: process.execPath, args: [] });
+  const loginItem = { path: process.execPath, args: [] };
+  if (typeof options?.enabled === 'boolean') {
+    app.setLoginItemSettings({ ...loginItem, openAtLogin: options.enabled });
   }
-  return { enabled: Boolean(app.getLoginItemSettings().openAtLogin), available: true };
+  const { openAtLogin, launchItems } = app.getLoginItemSettings(loginItem);
+  const enabled = openAtLogin && launchItems.some((item) =>
+    item.enabled && normalizeId(item.path) === normalizeId(loginItem.path) && item.args.length === loginItem.args.length
+  );
+  return { enabled: Boolean(enabled), available: true };
 });
 ipcMain.handle('window:minimize', (event) => { assertTrustedEvent(event); mainWindow.minimize(); });
 ipcMain.handle('window:close', (event) => { assertTrustedEvent(event); mainWindow.close(); });
+ipcMain.handle('window:finish-close', (event, saved) => {
+  assertTrustedEvent(event);
+  if (!closePending) return;
+  closePending = false;
+  if (saved === true) { closeReady = true; mainWindow.close(); }
+});
 
 app.on('second-instance', () => {
   if (!mainWindow) { createWindow(); return; }
@@ -489,6 +538,7 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 app.whenReady().then(() => {
+  protocol.handle(WALLPAPER_SCHEME, serveWebWallpaper);
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

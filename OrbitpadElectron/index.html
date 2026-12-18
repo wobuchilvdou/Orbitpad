@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src file:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src orbitpad-wallpaper:;">
   <title>Orbitpad</title>
   <link rel="stylesheet" href="style.css">
   <style>
@@ -18,7 +18,7 @@
   <header>
     <div class="brand"><img class="mark" src="assets/icon.png" alt=""><div><b>Orbitpad</b><small>你的应用空间</small></div></div>
     <label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索应用" autocomplete="off"><kbd>Ctrl K</kbd></label>
-    <div class="tools"><button id="edit" type="button">整理</button><button id="folder" type="button">新建文件夹</button><button id="settings" type="button">设置</button><button id="sync" type="button">同步</button><button id="min" class="icon-button" type="button" aria-label="最小化">−</button><button id="close" class="icon-button" type="button" aria-label="关闭">×</button></div>
+    <div class="tools"><button id="edit" type="button">整理</button><button id="folder" type="button" disabled>新建文件夹</button><button id="settings" type="button" disabled>设置</button><button id="sync" type="button">同步</button><button id="min" class="icon-button" type="button" aria-label="最小化">−</button><button id="close" class="icon-button" type="button" aria-label="关闭">×</button></div>
   </header>
   <main>
     <div class="heading"><div><small id="mode">APPLICATIONS / 应用</small><h1 id="title">所有应用</h1></div><div class="filters"><button class="filter active" data-filter="all" type="button">全部</button><button class="filter" data-filter="recent" type="button">最近</button><button class="filter" data-filter="work" type="button">工作</button><button class="filter" data-filter="creative" type="button">创作</button><span id="count"></span></div></div>
@@ -36,21 +36,27 @@
     <label class="setting">外观模式<select id="appearanceMode"><option value="wallpaper">壁纸模式</option><option value="glass">毛玻璃</option></select></label>
     <label class="setting">图标卡片<select id="glassCard"><option value="plain">无卡片</option><option value="card">半透明卡片</option></select></label>
     <label class="setting">背景渐变强度 <output id="glassIntensityValue">100%</output><input id="glassIntensity" type="range" min="30" max="100" value="100"></label>
-    <label class="setting">透明度 <output id="opacityValue">92%</output><input id="opacity" type="range" min="70" max="100" value="92"></label>
+    <p id="glassOnlyHint" class="muted">图标卡片和背景渐变强度仅在毛玻璃模式下可调。</p>
+    <label class="setting">界面底色强度 <output id="opacityValue">92%</output><input id="opacity" type="range" min="70" max="100" value="92" aria-describedby="opacityHint"></label>
+    <p id="opacityHint" class="muted">影响应用内页眉和部分底色，窗口本身保持不透明。</p>
     <label class="setting">图标大小 <output id="iconSizeValue">72px</output><input id="iconSize" type="range" min="52" max="96" value="72"></label>
     <label class="setting">每行数量 <output id="columnsValue">10</output><input id="columns" type="range" min="6" max="14" value="10"></label>
     <label class="setting">每页行数<select id="rowsPerPage"><option value="0">自动</option><option value="1">1 行</option><option value="2">2 行</option><option value="3">3 行</option><option value="4">4 行</option><option value="5">5 行</option><option value="6">6 行</option></select></label>
-    <label class="setting">背景亮度 <output id="wallpaperBrightnessValue">100%</output><input id="wallpaperBrightness" type="range" min="45" max="140" value="100"></label>
-    <label class="setting setting-check"><input id="launchAtLogin" type="checkbox"> 开机自动启动</label>
+    <label class="setting setting-check"><input id="launchAtLogin" type="checkbox" aria-describedby="loginItemStatus" disabled> 登录 Windows 时启动</label>
+    <p id="loginItemStatus" class="status" role="status"></p>
+    <p id="stateSaveStatus" class="status" role="status"></p>
+    <button id="retryStateSave" class="secondary" type="button" hidden>重试保存</button>
+    <p id="wallpaperModeHint" class="muted" hidden>毛玻璃模式不显示壁纸。切换到壁纸模式可调整背景和管理壁纸。</p>
     <section id="wallpaperControls">
+      <label class="setting">背景亮度 <output id="wallpaperBrightnessValue">100%</output><input id="wallpaperBrightness" type="range" min="45" max="140" value="100"></label>
       <label class="setting">背景来源<select id="wallpaperMode"><option value="desktop">跟随系统桌面壁纸</option><option value="custom">我的 Wallpaper 壁纸</option></select></label>
-      <label id="wallpaperPicker" class="setting">我的壁纸<select id="wallpaperSelect"></select></label>
+      <label id="wallpaperPicker" class="setting" hidden>我的壁纸<select id="wallpaperSelect"></select></label>
       <button id="refreshDesktopWallpaper" class="secondary" type="button">刷新当前桌面壁纸</button>
       <details id="wallpaperManager"><summary>管理本地 Wallpaper 壁纸</summary><p class="muted">仅勾选日常需要使用的项目。缩略图不会作为壁纸使用。</p><div id="wallpaperLibraryPicker"></div><button id="saveWallpaperLibrary" class="secondary" type="button">保存我的壁纸库</button></details>
       <button id="refreshWallpapers" class="secondary" type="button">重新扫描 Steam 下载内容</button>
       <p id="wallpaperStatus" class="status" role="status"></p>
-      <p id="appPathStatus" class="status" role="status"></p>
     </section>
+    <p id="appPathStatus" class="status" role="status"></p>
   </aside>
   <div id="nameDialog" class="name-dialog" hidden>
     <div class="name-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="nameDialogTitle">

@@ -99,6 +99,7 @@ main { height: calc(100% - 82px); padding: 30px 42px; overflow: auto; overflow-x
 .panel-head button { border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .06); cursor: pointer; }
 .panel-head b { font-size: 16px; }
 .setting { display: block; margin: 14px 0; color: #d7e1f5; font-size: 13px; }
+.setting[hidden] { display: none; }
 .setting output { float: right; color: #a9c3ff; }
 .setting input, .setting select { display: block; width: 100%; margin-top: 8px; accent-color: #91b0ff; }
 .setting input[type=range] { height: 4px; }

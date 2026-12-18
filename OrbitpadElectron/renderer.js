@@ -1,7 +1,7 @@
 const state = {
-  apps: [], wallpapers: [], recent: [], pinned: [], folders: {}, wallpaperId: '', wallpaperIds: [], diagnostics: null,
-  settings: { opacity: 92, iconSize: 72, columns: 10, rowsPerPage: 0, wallpaperBrightness: 100, wallpaperMode: 'desktop', launchAtLogin: false, appearance: 'wallpaper', glassCard: 'plain', glassIntensity: 100 },
-  edit: false, selected: new Set(), dragId: '', dragPageTimer: null, dragEdge: '', query: '', filter: 'all', page: 0, saveTimer: null, orderQueue: Promise.resolve(), wallpaperRequest: 0, loginItemAvailable: null,
+  apps: [], wallpapers: [], recent: [], pinned: [], folders: Object.create(null), wallpaperId: '', wallpaperIds: [], diagnostics: null,
+  settings: { opacity: 92, iconSize: 72, columns: 10, rowsPerPage: 0, wallpaperBrightness: 100, wallpaperMode: 'desktop', appearance: 'wallpaper', glassCard: 'plain', glassIntensity: 100 },
+  edit: false, selected: new Set(), dragId: '', dragPageTimer: null, dragEdge: '', query: '', filter: 'all', page: 0, saveTimer: null, orderQueue: Promise.resolve(), wallpaperRequest: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -73,7 +73,45 @@ function render(direction = 0) {
 function handleGridDragOver(event) { if (!state.edit || !state.dragId) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const rect = grid.getBoundingClientRect(); const edge = event.clientX < rect.left + Math.min(110, rect.width * .2) ? 'left' : event.clientX > rect.right - Math.min(110, rect.width * .2) ? 'right' : ''; grid.classList.toggle('edge-left', edge === 'left'); grid.classList.toggle('edge-right', edge === 'right'); if (!edge || edge === state.dragEdge) return; state.dragEdge = edge; clearTimeout(state.dragPageTimer); state.dragPageTimer = setTimeout(() => { const next = state.page + (edge === 'right' ? 1 : -1); const metrics = pageMetrics(visibleApps().length + Object.keys(state.folders).length); if (next >= 0 && next < metrics.pages) { state.page = next; render(edge === 'right' ? 1 : -1); } state.dragEdge = ''; }, 500); }
 function handleGridDrop(event) { if (!state.edit) return; event.preventDefault(); const id = state.dragId || event.dataTransfer.getData('text/plain'); grid.classList.remove('edge-left', 'edge-right', 'drop-target'); clearTimeout(state.dragPageTimer); if (!id) return; const target = event.target.closest('.card[data-id]'); if (target) return moveBefore(id, target.dataset.id); moveBefore(id, null); }
 function renderFavorites() { const ids = [...state.pinned, ...state.recent].filter((id, index, all) => all.findIndex((candidate) => normalize(candidate) === normalize(id)) === index).slice(0, 8); const favorites = ids.map((id) => state.apps.find((appItem) => normalize(appItem.id) === normalize(id))).filter(Boolean); $('favorites').hidden = !favorites.length; $('favorites').querySelector('small').textContent = state.pinned.length ? '固定与最近使用' : '最近使用'; const wrap = $('favoriteGrid'); wrap.replaceChildren(); favorites.forEach((appItem, index) => wrap.append(createAppCard(appItem, index))); }
-function scheduleStateSave() { clearTimeout(state.saveTimer); state.saveTimer = setTimeout(() => window.orbitpad.saveState({ settings: state.settings, recent: state.recent, pinned: state.pinned, folders: state.folders, wallpaperId: state.wallpaperId, wallpaperIds: state.wallpaperIds }).catch((error) => showToast(error.message, true)), 240); }
+let stateRevision = 0;
+let savedRevision = 0;
+let stateSaveInFlight = null;
+function flushStateSave() {
+  clearTimeout(state.saveTimer);
+  if (stateSaveInFlight) return stateSaveInFlight;
+  if (savedRevision === stateRevision) return Promise.resolve(true);
+  stateSaveInFlight = (async () => {
+    while (savedRevision < stateRevision) {
+      const revision = stateRevision;
+      const { settings, recent, pinned, folders, wallpaperId, wallpaperIds } = state;
+      await window.orbitpad.saveState({ settings, recent, pinned, folders, wallpaperId, wallpaperIds });
+      savedRevision = revision;
+    }
+    $('stateSaveStatus').textContent = '';
+    $('retryStateSave').hidden = true;
+    return true;
+  })().catch((error) => {
+    const message = `保存失败：${error.message}。修改仍在当前窗口，可以重试。`;
+    $('stateSaveStatus').textContent = message;
+    $('retryStateSave').hidden = false;
+    showToast(message, true);
+    return false;
+  }).finally(() => { stateSaveInFlight = null; });
+  return stateSaveInFlight;
+}
+function scheduleStateSave() {
+  stateRevision += 1;
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(flushStateSave, 240);
+}
+$('retryStateSave').addEventListener('click', async () => {
+  if (await flushStateSave()) showToast('修改已保存。');
+});
+window.orbitpad.onPrepareClose(async () => {
+  const saved = await flushStateSave();
+  if (!saved) $('settingsPanel').hidden = false;
+  await window.orbitpad.finishClose(saved);
+});
 async function launchApp(appItem, card) {
   if (launchBlocked(appItem.id)) return;
   const key = normalize(appItem.id);
@@ -135,60 +173,183 @@ $('nameConfirm').addEventListener('click', submitNameDialog);
 $('nameCancel').addEventListener('click', () => closeNameDialog(null));
 $('nameDialog').addEventListener('click', (event) => { if (event.target === $('nameDialog')) closeNameDialog(null); });
 $('nameDialog').addEventListener('keydown', (event) => { if (event.isComposing) return; if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); submitNameDialog(); } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeNameDialog(null); } });
-async function createFolder() { if (!state.edit || state.selected.size < 2) return showToast('请先点击“整理”，再选择至少两个应用。', true); const clean = await askName('新文件夹'); if (!clean) return; if (Object.keys(state.folders).some((existing) => normalize(existing) === normalize(clean))) return showToast('已存在同名文件夹。', true); state.folders[clean] = [...state.selected]; state.selected.clear(); scheduleStateSave(); render(); }
+async function createFolder() {
+  if (!state.edit || state.selected.size < 2) return showToast('请先点击“整理”，再选择至少两个应用。', true);
+  if (state.selected.size > 64) return showToast('每个文件夹最多可加入 64 个应用。', true);
+  if (Object.keys(state.folders).length >= 100) return showToast('最多可创建 100 个文件夹。', true);
+  const selected = [...state.selected];
+  const clean = await askName('新文件夹');
+  if (!clean) return;
+  if (Object.keys(state.folders).some((existing) => normalize(existing) === normalize(clean))) return showToast('已存在同名文件夹。', true);
+  state.folders[clean] = selected;
+  state.selected.clear();
+  state.query = '';
+  $('search').value = '';
+  const folderIndex = Object.keys(state.folders).indexOf(clean);
+  const { perPage } = pageMetrics();
+  state.page = Math.floor(folderIndex / perPage);
+  scheduleStateSave();
+  render();
+  grid.children[folderIndex % perPage]?.scrollIntoView({ block: 'nearest' });
+  await flushStateSave();
+}
 async function renameFolder() { const oldName = $('folderPanel').dataset.folder; const clean = await askName(oldName); if (!clean || clean === oldName) return; if (Object.keys(state.folders).some((name) => normalize(name) === normalize(clean) && name !== oldName)) return showToast('已存在同名文件夹。', true); state.folders[clean] = state.folders[oldName]; delete state.folders[oldName]; $('folderPanel').hidden = true; scheduleStateSave(); render(); }
 function deleteFolder() { const name = $('folderPanel').dataset.folder; if (!name) return; delete state.folders[name]; $('folderPanel').hidden = true; scheduleStateSave(); render(); }
 function setEdit(enabled) { state.edit = enabled; state.selected.clear(); document.body.classList.toggle('editing', enabled); $('edit').textContent = enabled ? '完成' : '整理'; $('folder').disabled = !enabled; $('mode').textContent = enabled ? 'EDIT MODE / 整理' : 'APPLICATIONS / 应用'; $('title').textContent = enabled ? '整理应用' : '所有应用'; render(); }
 
 function stopWallpaperMedia() { const video = $('wallpaperVideo'); video.pause(); video.removeAttribute('src'); video.load(); video.classList.remove('wallpaper-cover'); video.hidden = true; const web = $('wallpaperWeb'); web.src = 'about:blank'; web.hidden = true; $('wallpaperImage').classList.remove('wallpaper-cover'); }
 
-function applyAppearance() { const glass = state.settings.appearance === 'glass'; document.body.classList.toggle('appearance-glass', glass); document.body.classList.toggle('glass-card', glass && state.settings.glassCard === 'card'); $('appearanceMode').value = glass ? 'glass' : 'wallpaper'; const select = $('glassCard'); select.value = state.settings.glassCard === 'card' ? 'card' : 'plain'; select.disabled = !glass; }
+function applyAppearance() {
+  const glass = state.settings.appearance === 'glass';
+  document.body.classList.toggle('appearance-glass', glass);
+  document.body.classList.toggle('glass-card', glass && state.settings.glassCard === 'card');
+  $('appearanceMode').value = glass ? 'glass' : 'wallpaper';
+  $('glassCard').value = state.settings.glassCard === 'card' ? 'card' : 'plain';
+  $('glassCard').disabled = !glass;
+  $('glassIntensity').disabled = !glass;
+  $('glassOnlyHint').hidden = glass;
+  $('wallpaperControls').hidden = glass;
+  $('wallpaperModeHint').hidden = !glass;
+  $('refreshDesktopWallpaper').hidden = glass || state.settings.wallpaperMode !== 'desktop';
+}
 async function applyWallpaper() {
   const request = ++state.wallpaperRequest;
-  if (state.settings.appearance === 'glass') { stopWallpaperMedia(); return; }
+  if (state.settings.appearance === 'glass') { stopWallpaperMedia(); $('wallpaperStatus').textContent = ''; return; }
   const mode = state.settings.wallpaperMode; let item = null; let source = null; let mediaType = 'image';
-  if (mode === 'desktop') source = await window.orbitpad.getDesktopWallpaper(); else { item = state.wallpapers.find((wallpaper) => normalize(wallpaper.id) === normalize(state.wallpaperId)); source = item?.source || null; mediaType = item?.mediaType || 'image'; }
+  if (mode === 'desktop') source = await window.orbitpad.getDesktopWallpaper(); else { item = currentWallpaper(selectedWallpapers()); source = item?.available ? item.source : null; mediaType = item?.mediaType || 'image'; }
   if (request !== state.wallpaperRequest) return;
   const wallpaper = $('wallpaper'); const image = $('wallpaperImage'); stopWallpaperMedia(); image.style.removeProperty('background-image');
-  if (!source) { wallpaper.hidden = true; $('wallpaperStatus').textContent = mode === 'desktop' ? '未读取到当前桌面壁纸，将使用默认背景。' : '请选择一张可用的本地壁纸。'; return; }
+  if (!source) {
+    wallpaper.hidden = true;
+    if (mode === 'desktop') $('wallpaperStatus').textContent = '未读取到当前桌面壁纸，将使用默认背景。';
+    else $('wallpaperStatus').textContent = (state.wallpaperId || item) ? '当前壁纸暂不可用，将使用默认背景。' : '请选择一张可用的本地壁纸。';
+    return;
+  }
   wallpaper.hidden = false;
   if (mediaType === 'video') { const video = $('wallpaperVideo'); video.classList.add('wallpaper-cover'); video.src = source; video.hidden = false; await video.play().catch(() => { if (request === state.wallpaperRequest) showToast('视频壁纸无法自动播放。', true); }); }
   else if (mediaType === 'web') { const web = $('wallpaperWeb'); web.src = source; web.hidden = false; }
   else { image.classList.toggle('wallpaper-cover', Boolean(item?.cover)); image.style.backgroundImage = `url("${source.replace(/"/g, '%22')}")`; }
   $('wallpaperStatus').textContent = mode === 'desktop' ? '正在使用当前 Windows 桌面壁纸。点击“刷新当前桌面壁纸”可手动更新。' : `正在使用：${item.name}${mediaType === 'web' ? '（Web 壁纸）' : mediaType === 'video' ? '（视频壁纸）' : ''}`;
 }
-function selectedWallpapers() { return state.wallpapers.filter((wallpaper) => wallpaper.available && state.wallpaperIds.some((id) => normalize(id) === normalize(wallpaper.id))); }
+function savedWallpaperIds() {
+  const { wallpaperId, wallpaperIds } = state;
+  if (wallpaperId && !wallpaperIds.some((id) => normalize(id) === normalize(wallpaperId))) return [...wallpaperIds, wallpaperId];
+  return wallpaperIds;
+}
+function selectedWallpapers() {
+  const scanned = new Map(state.wallpapers.map((item) => [normalize(item.id), item]));
+  return savedWallpaperIds().map((id) => scanned.get(normalize(id)) || {
+    id, name: `Wallpaper ${id.split(/[\\/]/).pop()}`, available: false,
+  });
+}
+function currentWallpaper(items) {
+  return state.wallpaperId ? items.find((item) => normalize(item.id) === normalize(state.wallpaperId)) : items.find((item) => item.available);
+}
 function renderWallpapers() {
-  const available = selectedWallpapers(); const select = $('wallpaperSelect'); select.replaceChildren();
-  if (!available.length) select.append(new Option('请先在下方管理列表中勾选壁纸', '')); else { for (const item of available) select.append(new Option(item.name, item.id)); if (!available.some((item) => normalize(item.id) === normalize(state.wallpaperId))) state.wallpaperId = available[0].id; select.value = state.wallpaperId; }
-  $('wallpaperMode').value = state.settings.wallpaperMode; $('wallpaperPicker').hidden = state.settings.wallpaperMode !== 'custom';
-  const manager = $('wallpaperLibraryPicker'); manager.replaceChildren();
-  for (const item of state.wallpapers) { const row = document.createElement('label'); row.className = `wallpaper-library-item${item.available ? '' : ' unavailable'}`; const input = document.createElement('input'); input.type = 'checkbox'; input.value = item.id; input.checked = state.wallpaperIds.some((id) => normalize(id) === normalize(item.id)); input.disabled = !item.available; const text = document.createElement('span'); text.textContent = item.available ? `${item.name} · ${item.mediaType === 'image' ? '图片' : item.mediaType === 'video' ? '视频' : 'Web'}` : `${item.name} · ${item.reason}`; row.append(input, text); manager.append(row); }
+  const selected = selectedWallpapers();
+  const select = $('wallpaperSelect');
+  const active = currentWallpaper(selected);
+  select.replaceChildren();
+  if (!active) {
+    const placeholder = new Option(state.wallpaperId ? '当前壁纸暂不可用' : '请先在下方列表中勾选壁纸并保存', '');
+    placeholder.disabled = true;
+    select.append(placeholder);
+  }
+  for (const item of selected) {
+    const option = new Option(item.available ? item.name : `${item.name}（暂不可用）`, item.id);
+    option.disabled = !item.available;
+    select.append(option);
+  }
+  select.value = active?.id || '';
+  select.disabled = !selected.some((item) => item.available);
+  $('wallpaperMode').value = state.settings.wallpaperMode;
+  $('wallpaperPicker').hidden = state.settings.wallpaperMode !== 'custom';
+  $('refreshDesktopWallpaper').hidden = state.settings.appearance === 'glass' || state.settings.wallpaperMode !== 'desktop';
+  const manager = $('wallpaperLibraryPicker');
+  manager.replaceChildren();
+  const selectedIds = new Set(selected.map((item) => normalize(item.id)));
+  const scannedIds = new Set(state.wallpapers.map((item) => normalize(item.id)));
+  const items = [...state.wallpapers, ...selected.filter((item) => !scannedIds.has(normalize(item.id)))];
+  for (const item of items) {
+    const row = document.createElement('label');
+    row.className = `wallpaper-library-item${item.available ? '' : ' unavailable'}`;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = item.id;
+    input.checked = selectedIds.has(normalize(item.id));
+    input.disabled = !item.available && !input.checked;
+    const label = document.createElement('span');
+    const media = item.mediaType === 'image' ? '图片' : item.mediaType === 'video' ? '视频' : 'Web';
+    const availability = input.checked ? `暂不可用${item.reason ? ` · ${item.reason}` : ''}` : item.reason;
+    label.textContent = `${item.name} · ${item.available ? media : availability}`;
+    row.append(input, label);
+    manager.append(row);
+  }
 }
 async function scanWallpapers() {
   $('wallpaperStatus').textContent = '正在扫描 Steam Wallpaper Engine 本地库…';
-  try { state.wallpapers = await window.orbitpad.listWallpapers(true); const availableIds = new Set(state.wallpapers.filter((item) => item.available).map((item) => normalize(item.id))); const before = state.wallpaperIds.length; state.wallpaperIds = state.wallpaperIds.filter((id) => availableIds.has(normalize(id))); if (state.wallpaperIds.length !== before) scheduleStateSave(); renderWallpapers(); await applyWallpaper(); } catch (error) { $('wallpaperStatus').textContent = `扫描失败：${error.message}`; }
+  try {
+    state.wallpapers = await window.orbitpad.listWallpapers(true);
+    renderWallpapers();
+    await applyWallpaper();
+  } catch (error) { $('wallpaperStatus').textContent = `扫描失败：${error.message}`; }
 }
-function applySettings() { const root = document.documentElement; root.style.setProperty('--icon-size', `${state.settings.iconSize}px`); root.style.setProperty('--columns', state.settings.columns); root.style.setProperty('--window-opacity', state.settings.opacity / 100); root.style.setProperty('--wallpaper-brightness', state.settings.wallpaperBrightness / 100); root.style.setProperty('--glass-intensity', state.settings.glassIntensity / 100); for (const [id, key, suffix] of [['opacity', 'opacity', '%'], ['iconSize', 'iconSize', 'px'], ['columns', 'columns', ''], ['wallpaperBrightness', 'wallpaperBrightness', '%'], ['glassIntensity', 'glassIntensity', '%']]) { $(id).value = state.settings[key]; $(`${id}Value`).textContent = `${state.settings[key]}${suffix}`; } $('rowsPerPage').value = String(Number(state.settings.rowsPerPage) || 0); applyLoginItemSetting().catch(() => {}); }
-let loginItemReady = false;
-function reflectLoginItem() {
+function applySettings() { const root = document.documentElement; root.style.setProperty('--icon-size', `${state.settings.iconSize}px`); root.style.setProperty('--columns', state.settings.columns); root.style.setProperty('--window-opacity', state.settings.opacity / 100); root.style.setProperty('--wallpaper-brightness', state.settings.wallpaperBrightness / 100); root.style.setProperty('--glass-intensity', state.settings.glassIntensity / 100); for (const [id, key, suffix] of [['opacity', 'opacity', '%'], ['iconSize', 'iconSize', 'px'], ['columns', 'columns', ''], ['wallpaperBrightness', 'wallpaperBrightness', '%'], ['glassIntensity', 'glassIntensity', '%']]) { $(id).value = state.settings[key]; $(`${id}Value`).textContent = `${state.settings[key]}${suffix}`; } $('rowsPerPage').value = String(Number(state.settings.rowsPerPage) || 0); }
+let loginItemBusy = false;
+async function updateLoginItem(requested) {
+  if (loginItemBusy) return;
+  loginItemBusy = true;
   const checkbox = $('launchAtLogin');
-  const available = state.loginItemAvailable === true;
-  state.settings.launchAtLogin = available ? Boolean(state.settings.launchAtLogin) : false;
-  checkbox.checked = state.settings.launchAtLogin;
-  checkbox.disabled = !available;
-  checkbox.title = state.loginItemAvailable === false ? '打包版可用' : '';
+  const status = $('loginItemStatus');
+  checkbox.disabled = true;
+  status.textContent = requested === undefined ? '正在读取 Windows 启动项…' : '正在更新 Windows 启动项…';
+  try {
+    const result = requested === undefined ? await window.orbitpad.getLoginItem() : await window.orbitpad.setLoginItem(requested);
+    checkbox.checked = result.enabled;
+    checkbox.indeterminate = false;
+    checkbox.disabled = !result.available;
+    status.textContent = result.available ? '' : '登录启动仅在打包版可用。';
+    if (requested !== undefined && result.available) {
+      if (result.enabled === requested) showToast(requested ? '已开启登录启动。' : '已关闭登录启动。');
+      else {
+        const actual = result.enabled ? '开启' : '关闭';
+        status.textContent = `Windows 启动项仍处于${actual}状态，设置未生效。`;
+        showToast(status.textContent, true);
+      }
+    }
+  } catch (error) {
+    const actual = requested === undefined ? null : await window.orbitpad.getLoginItem().catch(() => null);
+    checkbox.indeterminate = actual?.available !== true;
+    checkbox.checked = actual?.enabled === true;
+    checkbox.disabled = actual?.available !== true;
+    const operation = requested === undefined ? '读取' : '更新';
+    const retry = checkbox.disabled ? '。重新打开设置可重试读取。' : '';
+    status.textContent = `${operation} Windows 启动项失败：${error.message}${retry}`;
+    if (requested !== undefined) showToast(status.textContent, true);
+  } finally { loginItemBusy = false; }
 }
-async function applyLoginItemSetting() {
-  const checkbox = $('launchAtLogin');
-  if (!loginItemReady) {
-    loginItemReady = true;
-    try { state.loginItemAvailable = Boolean((await window.orbitpad.getLoginItem())?.available); }
-    catch { state.loginItemAvailable = false; }
-  }
-  reflectLoginItem();
+async function load() {
+  $('loading').hidden = false;
+  $('empty').hidden = true;
+  try {
+    const result = await window.orbitpad.listApps();
+    state.apps = result.apps;
+    Object.assign(state, {
+      recent: result.state.recent, pinned: result.state.pinned || [], folders: Object.assign(Object.create(null), result.state.folders),
+      wallpaperId: result.state.wallpaperId, wallpaperIds: result.state.wallpaperIds, settings: { ...result.state.settings }, diagnostics: result.diagnostics,
+    });
+    applySettings();
+    applyAppearance();
+    renderWallpapers();
+    $('settings').disabled = false;
+    updateLoginItem();
+    $('loading').hidden = true;
+    clearPageMetrics();
+    render();
+    updateDiagnostics();
+    await scanWallpapers();
+  } finally { $('loading').hidden = true; }
 }
-async function load() { $('loading').hidden = false; $('empty').hidden = true; try { const result = await window.orbitpad.listApps(); state.apps = result.apps; Object.assign(state, { recent: result.state.recent, pinned: result.state.pinned || [], folders: result.state.folders, wallpaperId: result.state.wallpaperId, wallpaperIds: result.state.wallpaperIds, settings: { ...result.state.settings }, diagnostics: result.diagnostics }); applySettings(); applyAppearance(); $('loading').hidden = true; clearPageMetrics(); render(); updateDiagnostics(); await scanWallpapers(); } finally { $('loading').hidden = true; } }
 
 function updateDiagnostics() { const diagnostics = state.diagnostics; if (!diagnostics) return; const status = $('appStatus'); if (status) status.hidden = true; const pathStatus = $('appPathStatus'); if (pathStatus) pathStatus.textContent = `应用目录：${diagnostics.appDirectory || '默认目录'}`; }
 
@@ -196,31 +357,38 @@ $('search').addEventListener('input', (event) => { state.query = event.target.va
 document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => { document.querySelectorAll('.filter').forEach((item) => item.classList.toggle('active', item === button)); state.filter = button.dataset.filter; state.page = 0; render(); }));
 $('prevPage').addEventListener('click', () => { state.page = Math.max(0, state.page - 1); render(-1); }); $('nextPage').addEventListener('click', () => { state.page += 1; render(1); });
 $('edit').addEventListener('click', () => setEdit(!state.edit)); $('folder').addEventListener('click', createFolder); $('folderClose').addEventListener('click', () => { $('folderPanel').hidden = true; }); $('folderRename').addEventListener('click', renameFolder); $('folderDelete').addEventListener('click', deleteFolder);
-$('settings').addEventListener('click', () => { $('settingsPanel').hidden = false; }); $('settingsClose').addEventListener('click', () => { $('settingsPanel').hidden = true; }); $('min').addEventListener('click', () => window.orbitpad.minimize()); $('close').addEventListener('click', () => window.orbitpad.close());
+$('settings').addEventListener('click', () => { $('settingsPanel').hidden = false; updateLoginItem(); }); $('settingsClose').addEventListener('click', () => { $('settingsPanel').hidden = true; }); $('min').addEventListener('click', () => window.orbitpad.minimize()); $('close').addEventListener('click', () => window.orbitpad.close());
 let syncBusy = false;
 $('sync').addEventListener('click', async () => { if (syncBusy) return; if (!window.confirm('同步会将桌面上的快捷方式移动到 Orbitpad 应用目录，是否继续？')) return; syncBusy = true; $('sync').disabled = true; try { const result = await window.orbitpad.syncDesktop(); const refreshed = await window.orbitpad.refreshApps(); state.apps = Array.isArray(refreshed) ? refreshed : refreshed.apps; state.diagnostics = await window.orbitpad.getAppDiagnostics(); render(); updateDiagnostics(); showToast(`同步完成：移入 ${result.moved} 个，跳过 ${result.skipped || 0} 个（目标不是程序），失败 ${result.failed} 个。`); } catch (error) { showToast(`同步失败：${error.message}`, true); } finally { syncBusy = false; $('sync').disabled = false; } });
 for (const [id, key] of [['opacity', 'opacity'], ['iconSize', 'iconSize'], ['columns', 'columns'], ['wallpaperBrightness', 'wallpaperBrightness'], ['glassIntensity', 'glassIntensity']]) $(id).addEventListener('input', (event) => { state.settings[key] = Number(event.target.value); applySettings(); if (key === 'columns' || key === 'iconSize') clearPageMetrics(); if (key !== 'opacity') render(); scheduleStateSave(); });
 $('rowsPerPage').addEventListener('change', (event) => { state.settings.rowsPerPage = Number(event.target.value) || 0; clearPageMetrics(); state.page = 0; render(); scheduleStateSave(); });
-$('launchAtLogin').addEventListener('change', async (event) => {
-  const checkbox = event.target; const enabled = checkbox.checked; const previous = Boolean(state.settings.launchAtLogin);
-  state.settings.launchAtLogin = enabled; scheduleStateSave();
-  try {
-    const result = await window.orbitpad.setLoginItem(enabled);
-    if (!result || result.available === false) {
-      state.loginItemAvailable = false; state.settings.launchAtLogin = false; reflectLoginItem(); scheduleStateSave();
-      showToast('开机自启仅在打包版可用。', true); return;
-    }
-    state.settings.launchAtLogin = Boolean(result.enabled); reflectLoginItem(); scheduleStateSave();
-    showToast(state.settings.launchAtLogin ? '已开启开机自动启动。' : '已关闭开机自动启动。');
-  } catch (error) {
-    state.settings.launchAtLogin = previous; checkbox.checked = previous; scheduleStateSave(); showToast(`设置开机自启失败：${error.message}`, true);
-  }
-});
+$('launchAtLogin').addEventListener('change', (event) => updateLoginItem(event.target.checked));
 $('appearanceMode').addEventListener('change', async (event) => { state.settings.appearance = event.target.value === 'glass' ? 'glass' : 'wallpaper'; applyAppearance(); scheduleStateSave(); await applyWallpaper(); });
 $('glassCard').addEventListener('change', (event) => { state.settings.glassCard = event.target.value === 'card' ? 'card' : 'plain'; applyAppearance(); scheduleStateSave(); });
 $('wallpaperMode').addEventListener('change', async (event) => { state.settings.wallpaperMode = event.target.value; renderWallpapers(); scheduleStateSave(); await applyWallpaper(); });
-$('wallpaperSelect').addEventListener('change', async (event) => { state.wallpaperId = event.target.value; scheduleStateSave(); await applyWallpaper(); }); $('refreshWallpapers').addEventListener('click', scanWallpapers); $('refreshDesktopWallpaper').addEventListener('click', applyWallpaper);
-$('saveWallpaperLibrary').addEventListener('click', async () => { state.wallpaperIds = [...document.querySelectorAll('#wallpaperLibraryPicker input:checked')].map((input) => input.value); if (!state.wallpaperIds.some((id) => normalize(id) === normalize(state.wallpaperId))) state.wallpaperId = state.wallpaperIds[0] || ''; renderWallpapers(); scheduleStateSave(); await applyWallpaper(); showToast('我的壁纸库已保存。'); });
+$('wallpaperSelect').addEventListener('change', async (event) => { state.wallpaperId = event.target.value; scheduleStateSave(); await applyWallpaper(); });
+$('refreshWallpapers').addEventListener('click', scanWallpapers);
+$('refreshDesktopWallpaper').addEventListener('click', async () => {
+  if (state.settings.appearance !== 'glass' && state.settings.wallpaperMode === 'desktop') await applyWallpaper();
+});
+$('saveWallpaperLibrary').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const ids = [...document.querySelectorAll('#wallpaperLibraryPicker input:checked')].map((input) => input.value);
+  if (ids.length > 200 || ids.some((id) => id.length > 500)) return showToast('壁纸库最多可保存 200 项，项目路径不能超过 500 个字符。', true);
+  const selectedIds = new Set(ids.map(normalize));
+  const removed = savedWallpaperIds().filter((id) => !selectedIds.has(normalize(id)));
+  if (removed.length && !window.confirm(`确定从我的壁纸库移除 ${removed.length} 项吗？`)) return;
+  state.wallpaperIds = ids;
+  if (removed.some((id) => normalize(id) === normalize(state.wallpaperId))) state.wallpaperId = '';
+  renderWallpapers();
+  scheduleStateSave();
+  button.disabled = true;
+  try {
+    const saved = await flushStateSave();
+    if (saved) showToast('我的壁纸库已保存。');
+  } finally { button.disabled = false; }
+  await applyWallpaper();
+});
 grid.addEventListener('dragover', handleGridDragOver); grid.addEventListener('drop', handleGridDrop); grid.addEventListener('dragleave', (event) => { if (!grid.contains(event.relatedTarget)) grid.classList.remove('edge-left', 'edge-right'); }); $('trash').addEventListener('dragover', (event) => { if (state.edit) { event.preventDefault(); $('trash').classList.add('hot'); } }); $('trash').addEventListener('dragleave', () => $('trash').classList.remove('hot')); $('trash').addEventListener('drop', async (event) => { event.preventDefault(); $('trash').classList.remove('hot'); const id = event.dataTransfer.getData('text/plain'); if (!state.edit || !id) return; try { await window.orbitpad.recycleApp(id); state.apps = state.apps.filter((item) => normalize(item.id) !== normalize(id)); render(); } catch (error) { showToast(`移入回收站失败：${error.message}`, true); } });
 window.addEventListener('resize', () => { clearPageMetrics(); render(); }); document.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('search').focus(); return; }
